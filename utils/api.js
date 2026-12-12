@@ -59,6 +59,7 @@ const request = (options) => {
         data = {},
         showLoading = true,
         showErrorToast = true,
+        redirectOnForbidden = true,
         loadingText = '加载中...'
       } = options;
 
@@ -100,8 +101,19 @@ const request = (options) => {
             return;
           }
           if (res.statusCode === 403) {
-            wx.redirectTo({ url: '/pages/blocked/blocked' });
-            reject(new Error('无权限访问'));
+            if (redirectOnForbidden) {
+              wx.redirectTo({ url: '/pages/blocked/blocked' });
+              reject(new Error('无权限访问'));
+              return;
+            }
+            const errorMsg = res.data?.message || '无权访问该内容';
+            if (showErrorToast) {
+              wx.showToast({ title: errorMsg, icon: 'none' });
+            }
+            const error = new Error(errorMsg);
+            error.statusCode = 403;
+            error.data = res.data;
+            reject(error);
             return;
           }
           if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -177,6 +189,13 @@ const post = (url, data, options = {}) => {
  */
 const put = (url, data, options = {}) => {
   return request({ url, method: 'PUT', data, ...options });
+};
+
+/**
+ * PATCH 请求
+ */
+const patch = (url, data, options = {}) => {
+  return request({ url, method: 'PATCH', data, ...options });
 };
 
 /**
@@ -392,12 +411,94 @@ const deletePlay = (id, options = {}) => {
   return del(`/Play/${id}`, options);
 };
 
+// ==================== AI 聊天 API ====================
+
+/**
+ * 获取 AI 聊天配置（可用状态、默认推理深度、支持档位、当前用户身份）
+ */
+const getChatConfig = (options = {}) => {
+  return get('/Chat/config', {
+    showLoading: false,
+    showErrorToast: false,
+    redirectOnForbidden: false,
+    ...options
+  });
+};
+
+/**
+ * 获取聊天会话列表（scope: all | mine | shared）
+ */
+const getChatSessions = (scope = 'all', options = {}) => {
+  return get(`/Chat/sessions?scope=${encodeURIComponent(scope)}`, {
+    showLoading: false,
+    redirectOnForbidden: false,
+    ...options
+  });
+};
+
+/**
+ * 创建新会话
+ */
+const createChatSession = (data = {}, options = {}) => {
+  return post('/Chat/sessions', data, {
+    showLoading: false,
+    redirectOnForbidden: false,
+    ...options
+  });
+};
+
+/**
+ * 更新会话（标题、共享状态、默认推理深度）
+ */
+const updateChatSession = (sessionId, data, options = {}) => {
+  return patch(`/Chat/sessions/${encodeURIComponent(sessionId)}`, data, {
+    showLoading: false,
+    redirectOnForbidden: false,
+    ...options
+  });
+};
+
+/**
+ * 删除会话（软删除）
+ */
+const deleteChatSession = (sessionId, options = {}) => {
+  return del(`/Chat/sessions/${encodeURIComponent(sessionId)}`, {
+    redirectOnForbidden: false,
+    ...options
+  });
+};
+
+/**
+ * 获取会话消息列表
+ */
+const getChatMessages = (sessionId, options = {}) => {
+  return get(`/Chat/sessions/${encodeURIComponent(sessionId)}/messages`, {
+    showLoading: false,
+    redirectOnForbidden: false,
+    ...options
+  });
+};
+
+/**
+ * 非流式发送聊天消息（降级兜底）
+ */
+const sendChatMessage = (sessionId, data, options = {}) => {
+  return post(`/Chat/sessions/${encodeURIComponent(sessionId)}/messages`, data, {
+    showLoading: false,
+    showErrorToast: false,
+    redirectOnForbidden: false,
+    ...options
+  });
+};
+
 module.exports = {
   BASE_URL,
   request,
+  refreshLogin,
   get,
   post,
   put,
+  patch,
   del,
   getHomeDashboard,
   getProductList,
@@ -428,5 +529,13 @@ module.exports = {
   getPlayList,
   getPlayStats,
   updatePlay,
-  deletePlay
+  deletePlay,
+  // AI 聊天
+  getChatConfig,
+  getChatSessions,
+  createChatSession,
+  updateChatSession,
+  deleteChatSession,
+  getChatMessages,
+  sendChatMessage
 };

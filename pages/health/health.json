@@ -1,11 +1,8 @@
 {
   "usingComponents": {
     "custom-navbar": "/components/custom-navbar/custom-navbar",
-    "loading-state": "/components/loading-state/loading-state",
-    "empty-state": "/components/empty-state/empty-state",
-    "action-sheet": "/components/action-sheet/action-sheet",
-    "app-icon": "/components/app-icon/app-icon",
-    "segmented-control": "/components/segmented-control/segmented-control"
+    "segmented-control": "/components/segmented-control/segmented-control",
+    "health-record": "/components/health-record/health-record"
   },
   "navigationStyle": "custom"
 }

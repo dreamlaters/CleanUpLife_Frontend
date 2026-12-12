@@ -1,0 +1,8 @@
+{
+  "usingComponents": {
+    "loading-state": "/components/loading-state/loading-state",
+    "app-icon": "/components/app-icon/app-icon"
+  },
+  "navigationStyle": "custom",
+  "disableScroll": true
+}

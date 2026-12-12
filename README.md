@@ -18,18 +18,20 @@ WeChat Mini Program for personal life management — track products, shopping li
 - **Period Tracking** — Menstrual cycle calendar, predictions, and statistics
 - **Health Checkups** — Medical record tracking with standardized checkup items and normal ranges
 - **Yearly Goals** — Goal management with sub-goals and progress tracking for two people (🐷 & 🫏)
+- **AI Chat** — Multi-turn streaming AI assistant powered by Microsoft Foundry, with personal or two-person shared sessions and selectable reasoning effort (`Medium`, `High` default, `XHigh`)
 - **Retirement Savings** — Shared net-worth goal with personal accounts, mortgage tracking, monthly check-ins, and trends. Long-press a trend point to see its month, exact yuan amount, and provisional status when applicable. Chart tooltips remain visible after release and clear on the next chart touch, cancellation, or redraw.
 
 ## Project Structure
 
 ```
 pages/
-  home/           # Dashboard — expiry alerts, period status, cat weights, goals progress
+  home/           # Dashboard — expiry alerts, period status, cat weights, goals progress, quick AI entry
   items/          # Product management + to-buy list (tab view)
-  cat/            # Cat weight + shared play tracking (tab view)
+  ai/             # AI session hub (tab) + immersive fullscreen streaming chat page (ai/chat)
+  record/         # Unified record tab — cat play/weight | period/health checkups
   plan/           # Yearly goals + retirement savings + travel wishes (tab view)
-  health/         # Period tracking + health checkups (tab view)
-  record/         # Compatibility redirect for legacy links
+  cat/            # Legacy standalone cat page
+  health/         # Legacy standalone health page
   add/            # Add new product form
   update/         # Edit product form
   tobuy/          # Add/edit to-buy items
@@ -63,7 +65,7 @@ behaviors/
 - **Palette:** Warm ivory, terracotta, sage, and dark brown with semantic health/status colors
 - **Layout:** Clear information hierarchy, restrained cards, consistent `24rpx` page gutters, and accessible touch targets
 - **Icons:** Local line-icon component with small, purposeful journal illustrations; Emoji is reserved for people and pets
-- **Navigation:** Branded custom navbar, shared segmented controls, and native TabBar (Home, Items, Cats, Plan, Health)
+- **Navigation:** Branded custom navbar, shared segmented controls, and native TabBar (Home, Items, AI, Record, Plan)
 
 ## Development
 
@@ -93,6 +95,7 @@ With Node.js 18 or later, run from this repository directory:
 ```powershell
 node --test .\tests\api.test.js .\tests\home-dashboard.test.js
 node --test .\tests\weight-chart.test.js .\tests\chart-tooltip.test.js
+node --test .\tests\ai-chat.test.js
 ```
 
 These dependency-free `node:test` suites run the real API and home code in VM contexts with mocked `wx`, `getApp`, and `Page`. They cover request paths/counts, display formatting, complete reminders, empty/error states, targeted retries, all-failed 503s, malformed/global/network failures, refresh ordering, and the existing authentication/write-replay protections.

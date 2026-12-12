@@ -1,0 +1,184 @@
+<view class="container">
+  <custom-navbar title="AI 助手" statusBarHeight="{{statusBarHeight}}" navbarHeight="{{navbarHeight}}" />
+
+  <!-- 未配置提示 -->
+  <view class="disabled-banner" wx:if="{{configLoaded && !aiEnabled}}">
+    <app-icon name="alert" size="32" />
+    <text class="disabled-text">{{disabledReason || 'AI 助手暂未配置完成'}}</text>
+  </view>
+
+  <!-- 快速开启新对话卡片 -->
+  <view class="compose-hero">
+    <view class="hero-head">
+      <view class="hero-icon">
+        <app-icon name="sparkle" size="38" />
+      </view>
+      <view class="hero-copy">
+        <text class="hero-kicker">AI JOURNAL ASSISTANT</text>
+        <text class="hero-title">随时开始一段深度对话</text>
+      </view>
+    </view>
+
+    <!-- 新建选项：归属 & 推理强度 -->
+    <view class="preset-panel">
+      <view class="preset-row">
+        <text class="preset-label">对话归属</text>
+        <view class="preset-pills">
+          <view
+            class="preset-pill {{!newIsShared ? 'preset-pill-active' : ''}}"
+            data-shared="false"
+            bindtap="onSelectShared"
+          >
+            <app-icon name="lock" size="24" />
+            <text>仅自己可见</text>
+          </view>
+          <view
+            class="preset-pill {{newIsShared ? 'preset-pill-shared-active' : ''}}"
+            data-shared="true"
+            bindtap="onSelectShared"
+          >
+            <app-icon name="users" size="24" />
+            <text>两人共享</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="preset-row">
+        <text class="preset-label">思考深度</text>
+        <view class="preset-pills">
+          <view
+            class="preset-pill {{newReasoningEffort === item.value ? 'preset-pill-active' : ''}}"
+            wx:for="{{effortOptions}}"
+            wx:key="value"
+            data-effort="{{item.value}}"
+            bindtap="onSelectEffort"
+          >
+            <text>{{item.shortLabel}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <button
+      class="start-chat-btn"
+      bindtap="startNewChat"
+      loading="{{creating}}"
+      disabled="{{creating || (configLoaded && !aiEnabled)}}"
+    >
+      <app-icon name="plus" size="28" tone="light" wx:if="{{!creating}}" />
+      <text>{{newIsShared ? '开启新的共享对话' : '开启新的私密对话'}}</text>
+    </button>
+
+    <!-- 快捷开场灵感 -->
+    <scroll-view scroll-x class="starter-scroll" show-scrollbar="{{false}}">
+      <view class="starter-list">
+        <view
+          class="starter-chip {{configLoaded && !aiEnabled ? 'starter-chip-disabled' : ''}}"
+          wx:for="{{starterPrompts}}"
+          wx:key="title"
+          data-prompt="{{item.prompt}}"
+          bindtap="onTapStarter"
+        >
+          <text class="starter-chip-title">{{item.title}}</text>
+        </view>
+      </view>
+    </scroll-view>
+  </view>
+
+  <!-- 会话范围筛选 -->
+  <segmented-control
+    items="{{scopeTabs}}"
+    value="{{currentScope}}"
+    bind:change="onScopeChange"
+  />
+
+  <!-- 会话历史列表 -->
+  <view class="session-section">
+    <loading-state loading="{{loading}}" />
+
+    <view class="session-list" wx:if="{{!loading && sessions.length}}">
+      <view
+        class="session-card"
+        wx:for="{{sessions}}"
+        wx:key="id"
+        data-id="{{item.id}}"
+        bindtap="openSession"
+        bindlongpress="openSessionMenu"
+      >
+        <view class="session-card-top">
+          <view class="session-title-wrap">
+            <text class="session-title">{{item.title}}</text>
+          </view>
+          <view class="session-more" data-id="{{item.id}}" catchtap="openSessionMenu">
+            <app-icon name="more" size="30" />
+          </view>
+        </view>
+
+        <text class="session-preview" wx:if="{{item.lastMessagePreview}}">{{item.lastMessagePreview}}</text>
+        <text class="session-preview session-preview-empty" wx:else>还没有发送消息，点进来说第一句话吧</text>
+
+        <view class="session-meta-row">
+          <view class="session-badges">
+            <text class="badge badge-shared" wx:if="{{item.isShared}}">💑 两人共享</text>
+            <text class="badge badge-private" wx:else>私密</text>
+            <text class="badge badge-effort">{{item.effortLabel}}</text>
+            <text class="badge badge-owner" wx:if="{{item.isShared && !item.isOwner}}">{{item.ownerLabel}}创建</text>
+          </view>
+          <text class="session-time">{{item.timeText}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="section-card" wx:if="{{!loading && !sessions.length}}">
+      <empty-state
+        show="{{true}}"
+        iconName="chat"
+        title="{{currentScope === 'shared' ? '还没有共享对话' : '还没有对话记录'}}"
+        text="{{currentScope === 'shared' ? '打开「两人共享」开关，就能和另一半一起接力聊' : '点击上方按钮，开始第一段 AI 深度对话'}}"
+      />
+    </view>
+  </view>
+
+  <!-- 会话操作底部弹窗 -->
+  <view class="sheet-mask" wx:if="{{showSessionSheet}}" bindtap="closeSessionSheet">
+    <view class="sheet-panel" catchtap="stopPropagation">
+      <view class="sheet-header">
+        <text class="sheet-title">{{activeSession.title}}</text>
+        <text class="sheet-subtitle">{{activeSession.isShared ? '当前为两人共享会话' : '当前为仅自己可见会话'}}</text>
+      </view>
+      <view class="sheet-item" bindtap="openRenameModal">
+        <app-icon name="edit" size="32" />
+        <text>重命名对话</text>
+      </view>
+      <view class="sheet-item" wx:if="{{activeSession.isOwner}}" bindtap="toggleActiveSessionShared">
+        <app-icon name="{{activeSession.isShared ? 'lock' : 'users'}}" size="32" />
+        <text>{{activeSession.isShared ? '改为仅自己可见' : '设为两人共享'}}</text>
+      </view>
+      <view class="sheet-item sheet-item-danger" wx:if="{{activeSession.isOwner}}" bindtap="confirmDeleteActiveSession">
+        <app-icon name="trash" size="32" />
+        <text>删除对话</text>
+      </view>
+      <view class="sheet-cancel" bindtap="closeSessionSheet">取消</view>
+    </view>
+  </view>
+
+  <!-- 重命名弹窗 -->
+  <view class="modal-mask" wx:if="{{showRenameModal}}" bindtap="closeRenameModal">
+    <view class="modal-card" catchtap="stopPropagation">
+      <text class="modal-title">重命名对话</text>
+      <input
+        class="modal-input"
+        value="{{renameTitle}}"
+        maxlength="40"
+        placeholder="输入新的对话标题"
+        focus="{{showRenameModal}}"
+        bindinput="onRenameInput"
+        bindconfirm="submitRename"
+      />
+      <view class="modal-actions">
+        <button class="modal-btn modal-btn-ghost" bindtap="closeRenameModal">取消</button>
+        <button class="modal-btn modal-btn-primary" bindtap="submitRename" loading="{{renaming}}">保存</button>
+      </view>
+    </view>
+  </view>
+</view>

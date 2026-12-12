@@ -1,0 +1,391 @@
+<view class="chat-page">
+  <!-- 顶部聊天导航栏 -->
+  <view class="chat-navbar" style="padding-top: {{statusBarHeight}}px;">
+    <view class="chat-navbar-inner" style="padding-right: {{menuReserve}}px;">
+      <view class="nav-back" bindtap="goBack" aria-label="返回">
+        <view class="nav-back-icon">
+          <app-icon name="chevron-right" size="30" />
+        </view>
+      </view>
+
+      <view class="nav-title-area" bindtap="openSettingsSheet">
+        <text class="nav-title">{{session.title || '新对话'}}</text>
+        <view class="nav-sub-row">
+          <text class="nav-sub-tag {{session.isShared ? 'nav-sub-tag-shared' : ''}}">
+            {{session.isShared ? '💑 两人共享' : '私密对话'}}
+          </text>
+          <text class="nav-sub-dot">·</text>
+          <text class="nav-sub-effort">{{effortLabel}}</text>
+        </view>
+      </view>
+
+      <view class="nav-action" bindtap="openSettingsSheet" aria-label="对话设置">
+        <app-icon name="more" size="32" />
+      </view>
+    </view>
+  </view>
+
+  <!-- 消息流 -->
+  <scroll-view
+    class="message-scroll"
+    scroll-y
+    scroll-top="{{scrollTop}}"
+    scroll-with-animation="{{false}}"
+    enhanced="{{true}}"
+    show-scrollbar="{{false}}"
+    lower-threshold="80"
+    bindscroll="onMessageScroll"
+    bindscrolltolower="onScrollToLower"
+  >
+    <view class="message-list">
+      <loading-state loading="{{loading}}" />
+
+      <!-- 空对话引导 -->
+      <view class="chat-welcome" wx:if="{{!loading && !messages.length && !streaming}}">
+        <view class="welcome-badge">
+          <app-icon name="sparkle" size="42" />
+        </view>
+        <text class="welcome-title">{{session.isShared ? '两人共享 AI 对话' : '你好，想聊点什么？'}}</text>
+        <text class="welcome-desc">
+          {{session.isShared
+            ? '你和另一半都能看到这段对话并继续接力提问。'
+            : '这段对话仅你本人可见，可随时在顶部切换为两人共享。'}}
+        </text>
+        <view class="welcome-effort-note">
+          <text>当前思考深度：{{effortLabel}}（可在底部随时切换 Medium / High / XHigh）</text>
+        </view>
+      </view>
+
+      <!-- 历史与当前消息 -->
+      <block wx:for="{{messages}}" wx:key="id">
+        <!-- 我发送的消息 -->
+        <view class="msg-row msg-row-self" wx:if="{{item.role === 'user' && item.isSelf}}">
+          <view class="bubble bubble-self" data-content="{{item.content}}" bindlongpress="copyMessageText">
+            <text class="bubble-self-text" user-select="{{true}}">{{item.content}}</text>
+          </view>
+          <text class="msg-time" wx:if="{{item.timeText}}">{{item.timeText}}</text>
+        </view>
+
+        <!-- 另一半在共享会话中发送的消息 -->
+        <view class="msg-row msg-row-partner" wx:elif="{{item.role === 'user'}}">
+          <view class="partner-header">
+            <text class="partner-badge">{{item.senderLabel}}</text>
+            <text class="msg-time" wx:if="{{item.timeText}}">{{item.timeText}}</text>
+          </view>
+          <view class="bubble bubble-partner" data-content="{{item.content}}" bindlongpress="copyMessageText">
+            <text class="bubble-partner-text" user-select="{{true}}">{{item.content}}</text>
+          </view>
+        </view>
+
+        <!-- AI 回复消息 -->
+        <view class="msg-row msg-row-ai" wx:else>
+          <view class="ai-header">
+            <view class="ai-avatar">
+              <app-icon name="sparkle" size="24" />
+            </view>
+            <text class="ai-name">AI 助手</text>
+            <text class="ai-effort-pill" wx:if="{{item.effortLabel}}">{{item.effortLabel}}</text>
+            <text class="ai-duration" wx:if="{{item.durationText}}">{{item.durationText}}</text>
+          </view>
+          <view class="bubble bubble-ai" data-content="{{item.content}}" bindlongpress="copyMessageText">
+            <view class="md-blocks">
+              <block wx:for="{{item.blocks}}" wx:for-item="blk" wx:for-index="bIdx" wx:key="bIdx">
+                <view class="md-heading md-h{{blk.level}}" wx:if="{{blk.type === 'heading'}}">
+                  <text
+                    wx:for="{{blk.spans}}"
+                    wx:for-item="sp"
+                    wx:for-index="sIdx"
+                    wx:key="sIdx"
+                    class="md-span-{{sp.type}}"
+                    user-select="{{true}}"
+                  >{{sp.text}}</text>
+                </view>
+                <view class="md-code-block" wx:elif="{{blk.type === 'code'}}">
+                  <text class="md-code-lang" wx:if="{{blk.lang}}">{{blk.lang}}</text>
+                  <text class="md-code-text" user-select="{{true}}">{{blk.text}}</text>
+                </view>
+                <scroll-view scroll-x class="md-table-scroll" wx:elif="{{blk.type === 'table'}}">
+                  <view class="md-table">
+                    <view class="md-table-row md-table-head">
+                      <view class="md-table-cell" wx:for="{{blk.headers}}" wx:for-item="cell" wx:for-index="cIdx" wx:key="cIdx">
+                        <text
+                          wx:for="{{cell}}"
+                          wx:for-item="sp"
+                          wx:for-index="sIdx"
+                          wx:key="sIdx"
+                          class="md-span-{{sp.type}}"
+                          data-url="{{sp.url}}"
+                          bindtap="onTapLink"
+                          user-select="{{true}}"
+                        >{{sp.text}}</text>
+                      </view>
+                    </view>
+                    <view class="md-table-row" wx:for="{{blk.rows}}" wx:for-item="row" wx:for-index="rIdx" wx:key="rIdx">
+                      <view class="md-table-cell" wx:for="{{row}}" wx:for-item="cell" wx:for-index="cIdx" wx:key="cIdx">
+                        <text
+                          wx:for="{{cell}}"
+                          wx:for-item="sp"
+                          wx:for-index="sIdx"
+                          wx:key="sIdx"
+                          class="md-span-{{sp.type}}"
+                          data-url="{{sp.url}}"
+                          bindtap="onTapLink"
+                          user-select="{{true}}"
+                        >{{sp.text}}</text>
+                      </view>
+                    </view>
+                  </view>
+                </scroll-view>
+                <view class="md-quote" wx:elif="{{blk.type === 'quote'}}">
+                  <text
+                    wx:for="{{blk.spans}}"
+                    wx:for-item="sp"
+                    wx:for-index="sIdx"
+                    wx:key="sIdx"
+                    class="md-span-{{sp.type}}"
+                    data-url="{{sp.url}}"
+                    bindtap="onTapLink"
+                    user-select="{{true}}"
+                  >{{sp.text}}</text>
+                </view>
+                <view class="md-list-item" wx:elif="{{blk.type === 'bullet' || blk.type === 'ordered'}}">
+                  <text class="md-list-marker">{{blk.type === 'bullet' ? '•' : blk.marker}}</text>
+                  <view class="md-list-body">
+                    <text
+                      wx:for="{{blk.spans}}"
+                      wx:for-item="sp"
+                      wx:for-index="sIdx"
+                      wx:key="sIdx"
+                      class="md-span-{{sp.type}}"
+                      data-url="{{sp.url}}"
+                      bindtap="onTapLink"
+                      user-select="{{true}}"
+                    >{{sp.text}}</text>
+                  </view>
+                </view>
+                <view class="md-para" wx:else>
+                  <text
+                    wx:for="{{blk.spans}}"
+                    wx:for-item="sp"
+                    wx:for-index="sIdx"
+                    wx:key="sIdx"
+                    class="md-span-{{sp.type}}"
+                    data-url="{{sp.url}}"
+                    bindtap="onTapLink"
+                    user-select="{{true}}"
+                  >{{sp.text}}</text>
+                </view>
+              </block>
+            </view>
+
+            <view class="ai-footer">
+              <text class="ai-partial-tag" wx:if="{{item.isPartial}}">已停止生成</text>
+              <text class="msg-time" wx:else>{{item.timeText}}</text>
+              <view class="copy-btn" data-content="{{item.content}}" bindtap="copyMessageText">
+                <text>复制</text>
+              </view>
+            </view>
+          </view>
+        </view>
+      </block>
+
+      <!-- 实时流式输出 / 深度思考状态 -->
+      <view class="msg-row msg-row-ai" wx:if="{{streaming}}">
+        <view class="ai-header">
+          <view class="ai-avatar ai-avatar-live">
+            <app-icon name="sparkle" size="24" />
+          </view>
+          <text class="ai-name">AI 助手</text>
+          <text class="ai-effort-pill">{{effortLabel}}</text>
+        </view>
+
+        <!-- 首字到达前：深度思考呼吸态 -->
+        <view class="bubble bubble-ai bubble-thinking" wx:if="{{!streamingContent}}">
+          <view class="thinking-row">
+            <view class="thinking-dot"></view>
+            <text class="thinking-text">正在深度思考（{{effortLabel}}）· {{thinkingSeconds}}s</text>
+          </view>
+          <text class="thinking-hint">高推理深度会先进行更充分的思考，请稍候片刻</text>
+        </view>
+
+        <!-- 首字到达后：流式 Markdown 渲染 -->
+        <view class="bubble bubble-ai" wx:else>
+          <view class="md-blocks">
+            <block wx:for="{{streamingBlocks}}" wx:for-item="blk" wx:for-index="bIdx" wx:key="bIdx">
+              <view class="md-heading md-h{{blk.level}}" wx:if="{{blk.type === 'heading'}}">
+                <text
+                  wx:for="{{blk.spans}}"
+                  wx:for-item="sp"
+                  wx:for-index="sIdx"
+                  wx:key="sIdx"
+                  class="md-span-{{sp.type}}"
+                >{{sp.text}}</text>
+              </view>
+              <view class="md-code-block" wx:elif="{{blk.type === 'code'}}">
+                <text class="md-code-lang" wx:if="{{blk.lang}}">{{blk.lang}}</text>
+                <text class="md-code-text">{{blk.text}}</text>
+              </view>
+              <scroll-view scroll-x class="md-table-scroll" wx:elif="{{blk.type === 'table'}}">
+                <view class="md-table">
+                  <view class="md-table-row md-table-head">
+                    <view class="md-table-cell" wx:for="{{blk.headers}}" wx:for-item="cell" wx:for-index="cIdx" wx:key="cIdx">
+                      <text wx:for="{{cell}}" wx:for-item="sp" wx:for-index="sIdx" wx:key="sIdx" class="md-span-{{sp.type}}">{{sp.text}}</text>
+                    </view>
+                  </view>
+                  <view class="md-table-row" wx:for="{{blk.rows}}" wx:for-item="row" wx:for-index="rIdx" wx:key="rIdx">
+                    <view class="md-table-cell" wx:for="{{row}}" wx:for-item="cell" wx:for-index="cIdx" wx:key="cIdx">
+                      <text wx:for="{{cell}}" wx:for-item="sp" wx:for-index="sIdx" wx:key="sIdx" class="md-span-{{sp.type}}">{{sp.text}}</text>
+                    </view>
+                  </view>
+                </view>
+              </scroll-view>
+              <view class="md-quote" wx:elif="{{blk.type === 'quote'}}">
+                <text
+                  wx:for="{{blk.spans}}"
+                  wx:for-item="sp"
+                  wx:for-index="sIdx"
+                  wx:key="sIdx"
+                  class="md-span-{{sp.type}}"
+                >{{sp.text}}</text>
+              </view>
+              <view class="md-list-item" wx:elif="{{blk.type === 'bullet' || blk.type === 'ordered'}}">
+                <text class="md-list-marker">{{blk.type === 'bullet' ? '•' : blk.marker}}</text>
+                <view class="md-list-body">
+                  <text
+                    wx:for="{{blk.spans}}"
+                    wx:for-item="sp"
+                    wx:for-index="sIdx"
+                    wx:key="sIdx"
+                    class="md-span-{{sp.type}}"
+                  >{{sp.text}}</text>
+                </view>
+              </view>
+              <view class="md-para" wx:else>
+                <text
+                  wx:for="{{blk.spans}}"
+                  wx:for-item="sp"
+                  wx:for-index="sIdx"
+                  wx:key="sIdx"
+                  class="md-span-{{sp.type}}"
+                >{{sp.text}}</text>
+              </view>
+            </block>
+          </view>
+          <view class="streaming-cursor"></view>
+        </view>
+      </view>
+
+      <!-- 错误提示条 -->
+      <view class="error-strip" wx:if="{{errorMessage}}">
+        <app-icon name="alert" size="28" />
+        <text class="error-strip-text">{{errorMessage}}</text>
+      </view>
+
+      <view id="msg-bottom" class="bottom-anchor"></view>
+    </view>
+  </scroll-view>
+
+  <!-- 底部输入区 -->
+  <view class="composer-wrap" style="padding-bottom: {{keyboardHeight > 0 ? keyboardHeight + 'px' : ''}};">
+    <view class="composer-toolbar">
+      <view class="effort-switcher">
+        <text class="effort-switcher-label">思考</text>
+        <view
+          class="effort-chip {{reasoningEffort === item.value ? 'effort-chip-active' : ''}}"
+          wx:for="{{effortOptions}}"
+          wx:key="value"
+          data-effort="{{item.value}}"
+          bindtap="onChangeEffort"
+        >
+          <text>{{item.shortLabel}}</text>
+        </view>
+      </view>
+      <text class="composer-scope {{session.isShared ? 'composer-scope-shared' : ''}}">
+        {{session.isShared ? '💑 共享' : '私密'}}
+      </text>
+    </view>
+
+    <view class="composer-input-row">
+      <textarea
+        class="composer-textarea"
+        value="{{inputText}}"
+        placeholder="输入你想聊的内容..."
+        placeholder-class="composer-placeholder"
+        maxlength="4000"
+        auto-height="{{true}}"
+        show-confirm-bar="{{false}}"
+        adjust-position="{{false}}"
+        cursor-spacing="18"
+        disabled="{{streaming}}"
+        bindinput="onInput"
+        bindkeyboardheightchange="onKeyboardHeightChange"
+        bindconfirm="onSend"
+      />
+      <view
+        class="send-btn send-btn-stop"
+        wx:if="{{streaming}}"
+        bindtap="onStopStreaming"
+        aria-label="停止生成"
+      >
+        <app-icon name="stop" size="30" />
+      </view>
+      <view
+        class="send-btn {{canSend ? 'send-btn-ready' : 'send-btn-disabled'}}"
+        wx:else
+        bindtap="onSend"
+        aria-label="发送"
+      >
+        <app-icon name="send" size="30" tone="{{canSend ? 'light' : 'muted'}}" />
+      </view>
+    </view>
+  </view>
+
+  <!-- 会话设置抽屉 -->
+  <view class="sheet-mask" wx:if="{{showSettingsSheet}}" bindtap="closeSettingsSheet">
+    <view class="sheet-panel" catchtap="stopPropagation">
+      <view class="sheet-header">
+        <text class="sheet-title">{{session.title || '新对话'}}</text>
+        <text class="sheet-subtitle">
+          {{session.isShared ? '两人共享会话 · 双方皆可见并继续发言' : '私密会话 · 仅你自己可见'}}
+        </text>
+      </view>
+      <view class="sheet-item" bindtap="openRenameModal">
+        <app-icon name="edit" size="32" />
+        <text>重命名对话</text>
+      </view>
+      <view class="sheet-item" wx:if="{{session.isOwner}}" bindtap="toggleSessionShared">
+        <app-icon name="{{session.isShared ? 'lock' : 'users'}}" size="32" />
+        <text>{{session.isShared ? '改为仅自己可见' : '设为两人共享'}}</text>
+      </view>
+      <view class="sheet-item" bindtap="createFreshSession">
+        <app-icon name="plus" size="32" />
+        <text>开启一个新对话</text>
+      </view>
+      <view class="sheet-item sheet-item-danger" wx:if="{{session.isOwner}}" bindtap="confirmDeleteSession">
+        <app-icon name="trash" size="32" />
+        <text>删除当前对话</text>
+      </view>
+      <view class="sheet-cancel" bindtap="closeSettingsSheet">关闭</view>
+    </view>
+  </view>
+
+  <!-- 重命名弹窗 -->
+  <view class="modal-mask" wx:if="{{showRenameModal}}" bindtap="closeRenameModal">
+    <view class="modal-card" catchtap="stopPropagation">
+      <text class="modal-title">重命名对话</text>
+      <input
+        class="modal-input"
+        value="{{renameTitle}}"
+        maxlength="40"
+        placeholder="输入对话标题"
+        focus="{{showRenameModal}}"
+        bindinput="onRenameInput"
+        bindconfirm="submitRename"
+      />
+      <view class="modal-actions">
+        <button class="modal-btn modal-btn-ghost" bindtap="closeRenameModal">取消</button>
+        <button class="modal-btn modal-btn-primary" bindtap="submitRename" loading="{{renaming}}">保存</button>
+      </view>
+    </view>
+  </view>
+</view>

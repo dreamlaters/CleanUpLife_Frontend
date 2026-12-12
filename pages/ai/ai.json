@@ -1,0 +1,11 @@
+{
+  "usingComponents": {
+    "custom-navbar": "/components/custom-navbar/custom-navbar",
+    "segmented-control": "/components/segmented-control/segmented-control",
+    "loading-state": "/components/loading-state/loading-state",
+    "empty-state": "/components/empty-state/empty-state",
+    "app-icon": "/components/app-icon/app-icon"
+  },
+  "navigationStyle": "custom",
+  "enablePullDownRefresh": true
+}
