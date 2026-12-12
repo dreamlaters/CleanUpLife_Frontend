@@ -11,9 +11,7 @@
       <view class="nav-title-area" bindtap="openSettingsSheet">
         <text class="nav-title">{{session.title || '新对话'}}</text>
         <view class="nav-sub-row">
-          <text class="nav-sub-tag {{session.isShared ? 'nav-sub-tag-shared' : ''}}">
-            {{session.isShared ? '💑 两人共享' : '私密对话'}}
-          </text>
+          <text class="nav-sub-tag {{session.isShared ? 'nav-sub-tag-shared' : ''}}">{{session.isShared ? '💑 两人共享' : '私密对话'}}</text>
           <text class="nav-sub-dot">·</text>
           <text class="nav-sub-effort">{{effortLabel}}</text>
         </view>
@@ -300,9 +298,7 @@
           <text>{{item.shortLabel}}</text>
         </view>
       </view>
-      <text class="composer-scope {{session.isShared ? 'composer-scope-shared' : ''}}">
-        {{session.isShared ? '💑 共享' : '私密'}}
-      </text>
+      <text class="composer-scope {{session.isShared ? 'composer-scope-shared' : ''}}">{{session.isShared ? '💑 共享' : '私密'}}</text>
     </view>
 
     <view class="composer-input-row">
