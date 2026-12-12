@@ -2,10 +2,12 @@
   "pages": [
     "pages/home/home",
     "pages/items/items",
-    "pages/cat/cat",
-    "pages/plan/plan",
-    "pages/health/health",
+    "pages/ai/ai",
+    "pages/ai/chat",
     "pages/record/record",
+    "pages/plan/plan",
+    "pages/cat/cat",
+    "pages/health/health",
     "pages/add/add",
     "pages/update/update",
     "pages/openid/openid",
@@ -43,22 +45,22 @@
         "selectedIconPath": "images/tab-items-active.png"
       },
       {
-        "pagePath": "pages/cat/cat",
-        "text": "猫猫",
-        "iconPath": "images/tab-cat.png",
-        "selectedIconPath": "images/tab-cat-active.png"
+        "pagePath": "pages/ai/ai",
+        "text": "AI",
+        "iconPath": "images/tab-ai.png",
+        "selectedIconPath": "images/tab-ai-active.png"
+      },
+      {
+        "pagePath": "pages/record/record",
+        "text": "记录",
+        "iconPath": "images/tab-record.png",
+        "selectedIconPath": "images/tab-record-active.png"
       },
       {
         "pagePath": "pages/plan/plan",
         "text": "计划",
         "iconPath": "images/tab-plan.png",
         "selectedIconPath": "images/tab-plan-active.png"
-      },
-      {
-        "pagePath": "pages/health/health",
-        "text": "健康",
-        "iconPath": "images/tab-health.png",
-        "selectedIconPath": "images/tab-health-active.png"
       }
     ]
   },

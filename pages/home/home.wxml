@@ -136,6 +136,11 @@
       <text class="quick-label section-unavailable" wx:else>待买数量未加载</text>
       <button class="section-retry quick-retry" size="mini" wx:if="{{sectionStates.toBuy.status === 'error'}}" data-section="toBuy" catchtap="retryFailedSections" disabled="{{refreshing}}">重试</button>
     </view>
+    <view class="quick-item quick-item-ai" bindtap="goToAi">
+      <view class="quick-icon quick-icon-ai"><app-icon name="sparkle" size="34" /></view>
+      <text class="quick-action-title">问问 AI</text>
+      <text class="quick-label">深度思考对话</text>
+    </view>
   </view>
 
   <view class="life-section" wx:if="{{!loading}}">

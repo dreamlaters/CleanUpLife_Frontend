@@ -413,21 +413,25 @@ Page({
     wx.switchTab({ url: '/pages/plan/plan' });
   },
 
+  goToAi() {
+    wx.switchTab({ url: '/pages/ai/ai' });
+  },
+
   goToPeriod() {
     getApp().globalData = getApp().globalData || {};
-    getApp().globalData.targetHealthTab = 'period';
-    wx.switchTab({ url: '/pages/health/health' });
+    getApp().globalData.targetRecordTab = 'period';
+    wx.switchTab({ url: '/pages/record/record' });
   },
 
   goToWeight() {
     getApp().globalData = getApp().globalData || {};
-    getApp().globalData.targetCatTab = 'weight';
-    wx.switchTab({ url: '/pages/cat/cat' });
+    getApp().globalData.targetRecordTab = 'weight';
+    wx.switchTab({ url: '/pages/record/record' });
   },
 
   goToPlay() {
     getApp().globalData = getApp().globalData || {};
-    getApp().globalData.targetCatTab = 'play';
-    wx.switchTab({ url: '/pages/cat/cat' });
+    getApp().globalData.targetRecordTab = 'play';
+    wx.switchTab({ url: '/pages/record/record' });
   }
 });

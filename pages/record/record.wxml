@@ -1,3 +1,22 @@
-<view class="redirect-page">
-  <loading-state loading="{{true}}" />
+<view class="container">
+  <custom-navbar title="记录" statusBarHeight="{{statusBarHeight}}" navbarHeight="{{navbarHeight}}" />
+
+  <segmented-control
+    items="{{recordTabs}}"
+    value="{{currentTab}}"
+    compact="{{true}}"
+    bind:change="switchTab"
+  />
+
+  <cat-record
+    id="cat-record"
+    wx:if="{{currentTab === 'play' || currentTab === 'weight'}}"
+    activeTab="{{currentTab}}"
+  />
+
+  <health-record
+    id="health-record"
+    wx:if="{{currentTab === 'period' || currentTab === 'checkup'}}"
+    activeTab="{{currentTab}}"
+  />
 </view>

@@ -331,8 +331,8 @@ button.quick-retry {
 .quick-grid {
   margin: 0 24rpx 30rpx;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12rpx;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14rpx;
 }
 
 .quick-item {
@@ -363,6 +363,12 @@ button.quick-retry {
 .quick-icon-plane { background: #e2ebef; }
 .quick-icon-cat { background: #f3e5c9; }
 .quick-icon-savings { background: #f2dfc1; }
+.quick-icon-ai { background: #f6e4dc; }
+
+.quick-item-ai {
+  border-color: #e4c6b7;
+  background: linear-gradient(145deg, #fffdf8 0%, #fcf4ee 100%);
+}
 
 .quick-value {
   color: #3f352f;

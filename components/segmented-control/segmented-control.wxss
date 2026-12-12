@@ -1,11 +1,30 @@
 .segmented-control {
   display: flex;
+  align-items: center;
   gap: 4rpx;
   margin: 18rpx 24rpx;
   padding: 6rpx;
   border: 1rpx solid #e3d3c1;
   border-radius: 18rpx;
   background: #eee3d5;
+}
+
+.segmented-control-compact .segment {
+  padding: 0 6rpx;
+  gap: 5rpx;
+}
+
+.segmented-control-compact .segment-label {
+  font-size: 23rpx;
+}
+
+.segment-divider {
+  width: 2rpx;
+  height: 32rpx;
+  margin: 0 4rpx;
+  background: #d6c5b1;
+  border-radius: 2rpx;
+  flex-shrink: 0;
 }
 
 .segment {
