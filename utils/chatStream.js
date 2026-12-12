@@ -148,13 +148,42 @@ function createSseParser(onEvent) {
   };
 }
 
+const EFFORT_TIMEOUT_MS = {
+  medium: 180000,
+  high: 300000,
+  xhigh: 600000
+};
+
+function resolveStreamTimeout(effort, explicitTimeout) {
+  if (Number.isFinite(explicitTimeout) && explicitTimeout > 0) {
+    return explicitTimeout;
+  }
+  return EFFORT_TIMEOUT_MS[effort] || EFFORT_TIMEOUT_MS.high;
+}
+
+function extractErrorMessage(resData, rawBody, fallback) {
+  if (resData && typeof resData === 'object' && resData.message) {
+    return resData.message;
+  }
+  const candidate = typeof resData === 'string' && resData.trim() ? resData : rawBody;
+  if (typeof candidate === 'string' && candidate.trim()) {
+    try {
+      const parsed = JSON.parse(candidate.trim());
+      if (parsed && parsed.message) return parsed.message;
+    } catch (_) {
+      // ignore non-JSON body
+    }
+  }
+  return fallback;
+}
+
 /**
  * 发起流式 AI 聊天请求（SSE）
  * @returns {{ abort: Function }}
  */
 function streamChatMessage(sessionId, payload, callbacks = {}) {
   const {
-    timeout = 180000,
+    timeout,
     onThinking,
     onDelta,
     onDone,
@@ -162,11 +191,14 @@ function streamChatMessage(sessionId, payload, callbacks = {}) {
     onAbort
   } = callbacks;
 
+  const effectiveTimeout = resolveStreamTimeout(payload?.reasoningEffort, timeout);
   const app = getApp();
   let aborted = false;
   let finished = false;
   let requestTask = null;
   let receivedChunk = false;
+  let headerStatusCode = null;
+  let rawErrorBody = '';
 
   const decoder = createUtf8Decoder();
   const parser = createSseParser((eventType, data) => {
@@ -200,7 +232,7 @@ function streamChatMessage(sessionId, payload, callbacks = {}) {
       url,
       method: 'POST',
       data: payload,
-      timeout,
+      timeout: effectiveTimeout,
       enableChunked: true,
       header: {
         'content-type': 'application/json',
@@ -209,33 +241,27 @@ function streamChatMessage(sessionId, payload, callbacks = {}) {
       },
       success: (res) => {
         if (aborted) return;
+        const tailText = decoder.flush();
+        if (tailText && rawErrorBody.length < 8192) {
+          rawErrorBody += tailText;
+        }
 
         if (res.statusCode === 401) {
           api.refreshLogin(app).catch(() => {});
-          emitError(new Error('登录状态已刷新，请重新发送'));
+          const err = new Error('登录状态已刷新，请重新发送');
+          err.statusCode = 401;
+          emitError(err);
           return;
         }
         if (res.statusCode === 403) {
-          if (res.data && typeof res.data === 'object' && res.data.message) {
-            emitError(new Error(res.data.message));
-          } else {
-            wx.redirectTo({ url: '/pages/blocked/blocked' });
-            emitError(new Error('无权限访问'));
-          }
+          const message = extractErrorMessage(res.data, rawErrorBody, '无权访问该对话');
+          const err = new Error(message);
+          err.statusCode = 403;
+          emitError(err);
           return;
         }
         if (res.statusCode < 200 || res.statusCode >= 300) {
-          let message = 'AI 响应失败，请稍后重试';
-          if (res.data && typeof res.data === 'object' && res.data.message) {
-            message = res.data.message;
-          } else if (typeof res.data === 'string') {
-            try {
-              const parsed = JSON.parse(res.data);
-              if (parsed?.message) message = parsed.message;
-            } catch (_) {
-              // ignore
-            }
-          }
+          const message = extractErrorMessage(res.data, rawErrorBody, 'AI 响应失败，请稍后重试');
           const err = new Error(message);
           err.statusCode = res.statusCode;
           emitError(err);
@@ -249,12 +275,14 @@ function streamChatMessage(sessionId, payload, callbacks = {}) {
             : decoder.push(res.data);
           parser.push(text);
         }
-        parser.push(decoder.flush());
+        if (tailText) {
+          parser.push(tailText);
+        }
         parser.flush();
 
-        if (!finished && onDone) {
-          finished = true;
-          onDone(null);
+        // 200 结束但未收到明确 done 事件，说明连接中途被截断，不能误判为完整回复
+        if (!finished) {
+          emitError(new Error('AI 回复意外中断，请重试'));
         }
       },
       fail: (err) => {
@@ -266,14 +294,34 @@ function streamChatMessage(sessionId, payload, callbacks = {}) {
       }
     });
 
+    if (requestTask && typeof requestTask.onHeadersReceived === 'function') {
+      requestTask.onHeadersReceived((res) => {
+        if (res && typeof res.statusCode === 'number') {
+          headerStatusCode = res.statusCode;
+        }
+      });
+    }
+
     if (requestTask && typeof requestTask.onChunkReceived === 'function') {
       requestTask.onChunkReceived((res) => {
         if (aborted || !res || !res.data) return;
         receivedChunk = true;
         const text = decoder.push(res.data);
-        if (text) {
-          parser.push(text);
+        if (!text) return;
+
+        // 非 2xx 响应体为 JSON 错误信息，不喂给 SSE 解析器，留待 success 解析 message
+        if (headerStatusCode !== null && (headerStatusCode < 200 || headerStatusCode >= 300)) {
+          if (rawErrorBody.length < 8192) {
+            rawErrorBody += text;
+          }
+          return;
         }
+
+        // 无 onHeadersReceived 回调时也保留前 8KB 原文，以防非 2xx 错误体丢失
+        if (headerStatusCode === null && rawErrorBody.length < 8192) {
+          rawErrorBody += text;
+        }
+        parser.push(text);
       });
     }
   }).catch((err) => {
@@ -297,6 +345,8 @@ function streamChatMessage(sessionId, payload, callbacks = {}) {
 }
 
 module.exports = {
+  EFFORT_TIMEOUT_MS,
+  resolveStreamTimeout,
   createUtf8Decoder,
   createSseParser,
   streamChatMessage

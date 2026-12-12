@@ -291,10 +291,21 @@ page {
 .md-h1 { font-size: 33rpx; }
 .md-h2 { font-size: 30rpx; }
 .md-h3 { font-size: 28rpx; color: var(--primary-dark); }
+.md-h4 { font-size: 26rpx; color: var(--text-secondary); }
 
 .md-span-bold {
   font-weight: 700;
   color: #2f2621;
+}
+
+.md-span-italic {
+  font-style: italic;
+  color: var(--text-secondary);
+}
+
+.md-span-link {
+  color: var(--primary-dark);
+  text-decoration: underline;
 }
 
 .md-span-code {
@@ -304,6 +315,46 @@ page {
   color: #8f4736;
   font-family: monospace;
   font-size: 24rpx;
+}
+
+.md-table-scroll {
+  width: 100%;
+  border-radius: 14rpx;
+  border: 1rpx solid #e4d5c3;
+  background: #fbf6ef;
+}
+
+.md-table {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.md-table-row {
+  display: table-row;
+}
+
+.md-table-head {
+  background: #f2e6d8;
+  font-weight: 700;
+}
+
+.md-table-cell {
+  display: table-cell;
+  padding: 12rpx 16rpx;
+  border-bottom: 1rpx solid #e8dbcc;
+  border-right: 1rpx solid #e8dbcc;
+  font-size: 24rpx;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.md-table-cell:last-child {
+  border-right: 0;
+}
+
+.md-table-row:last-child .md-table-cell {
+  border-bottom: 0;
 }
 
 .md-code-block {

@@ -29,10 +29,13 @@
   <scroll-view
     class="message-scroll"
     scroll-y
-    scroll-with-animation="{{true}}"
-    scroll-into-view="{{scrollToId}}"
+    scroll-top="{{scrollTop}}"
+    scroll-with-animation="{{false}}"
     enhanced="{{true}}"
     show-scrollbar="{{false}}"
+    lower-threshold="80"
+    bindscroll="onMessageScroll"
+    bindscrolltolower="onScrollToLower"
   >
     <view class="message-list">
       <loading-state loading="{{loading}}" />
@@ -101,6 +104,38 @@
                   <text class="md-code-lang" wx:if="{{blk.lang}}">{{blk.lang}}</text>
                   <text class="md-code-text" user-select="{{true}}">{{blk.text}}</text>
                 </view>
+                <scroll-view scroll-x class="md-table-scroll" wx:elif="{{blk.type === 'table'}}">
+                  <view class="md-table">
+                    <view class="md-table-row md-table-head">
+                      <view class="md-table-cell" wx:for="{{blk.headers}}" wx:for-item="cell" wx:for-index="cIdx" wx:key="cIdx">
+                        <text
+                          wx:for="{{cell}}"
+                          wx:for-item="sp"
+                          wx:for-index="sIdx"
+                          wx:key="sIdx"
+                          class="md-span-{{sp.type}}"
+                          data-url="{{sp.url}}"
+                          bindtap="onTapLink"
+                          user-select="{{true}}"
+                        >{{sp.text}}</text>
+                      </view>
+                    </view>
+                    <view class="md-table-row" wx:for="{{blk.rows}}" wx:for-item="row" wx:for-index="rIdx" wx:key="rIdx">
+                      <view class="md-table-cell" wx:for="{{row}}" wx:for-item="cell" wx:for-index="cIdx" wx:key="cIdx">
+                        <text
+                          wx:for="{{cell}}"
+                          wx:for-item="sp"
+                          wx:for-index="sIdx"
+                          wx:key="sIdx"
+                          class="md-span-{{sp.type}}"
+                          data-url="{{sp.url}}"
+                          bindtap="onTapLink"
+                          user-select="{{true}}"
+                        >{{sp.text}}</text>
+                      </view>
+                    </view>
+                  </view>
+                </scroll-view>
                 <view class="md-quote" wx:elif="{{blk.type === 'quote'}}">
                   <text
                     wx:for="{{blk.spans}}"
@@ -108,6 +143,8 @@
                     wx:for-index="sIdx"
                     wx:key="sIdx"
                     class="md-span-{{sp.type}}"
+                    data-url="{{sp.url}}"
+                    bindtap="onTapLink"
                     user-select="{{true}}"
                   >{{sp.text}}</text>
                 </view>
@@ -120,6 +157,8 @@
                       wx:for-index="sIdx"
                       wx:key="sIdx"
                       class="md-span-{{sp.type}}"
+                      data-url="{{sp.url}}"
+                      bindtap="onTapLink"
                       user-select="{{true}}"
                     >{{sp.text}}</text>
                   </view>
@@ -131,6 +170,8 @@
                     wx:for-index="sIdx"
                     wx:key="sIdx"
                     class="md-span-{{sp.type}}"
+                    data-url="{{sp.url}}"
+                    bindtap="onTapLink"
                     user-select="{{true}}"
                   >{{sp.text}}</text>
                 </view>
@@ -184,6 +225,20 @@
                 <text class="md-code-lang" wx:if="{{blk.lang}}">{{blk.lang}}</text>
                 <text class="md-code-text">{{blk.text}}</text>
               </view>
+              <scroll-view scroll-x class="md-table-scroll" wx:elif="{{blk.type === 'table'}}">
+                <view class="md-table">
+                  <view class="md-table-row md-table-head">
+                    <view class="md-table-cell" wx:for="{{blk.headers}}" wx:for-item="cell" wx:for-index="cIdx" wx:key="cIdx">
+                      <text wx:for="{{cell}}" wx:for-item="sp" wx:for-index="sIdx" wx:key="sIdx" class="md-span-{{sp.type}}">{{sp.text}}</text>
+                    </view>
+                  </view>
+                  <view class="md-table-row" wx:for="{{blk.rows}}" wx:for-item="row" wx:for-index="rIdx" wx:key="rIdx">
+                    <view class="md-table-cell" wx:for="{{row}}" wx:for-item="cell" wx:for-index="cIdx" wx:key="cIdx">
+                      <text wx:for="{{cell}}" wx:for-item="sp" wx:for-index="sIdx" wx:key="sIdx" class="md-span-{{sp.type}}">{{sp.text}}</text>
+                    </view>
+                  </view>
+                </view>
+              </scroll-view>
               <view class="md-quote" wx:elif="{{blk.type === 'quote'}}">
                 <text
                   wx:for="{{blk.spans}}"

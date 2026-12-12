@@ -59,6 +59,7 @@ const request = (options) => {
         data = {},
         showLoading = true,
         showErrorToast = true,
+        redirectOnForbidden = true,
         loadingText = '加载中...'
       } = options;
 
@@ -100,8 +101,19 @@ const request = (options) => {
             return;
           }
           if (res.statusCode === 403) {
-            wx.redirectTo({ url: '/pages/blocked/blocked' });
-            reject(new Error('无权限访问'));
+            if (redirectOnForbidden) {
+              wx.redirectTo({ url: '/pages/blocked/blocked' });
+              reject(new Error('无权限访问'));
+              return;
+            }
+            const errorMsg = res.data?.message || '无权访问该内容';
+            if (showErrorToast) {
+              wx.showToast({ title: errorMsg, icon: 'none' });
+            }
+            const error = new Error(errorMsg);
+            error.statusCode = 403;
+            error.data = res.data;
+            reject(error);
             return;
           }
           if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -405,7 +417,12 @@ const deletePlay = (id, options = {}) => {
  * 获取 AI 聊天配置（可用状态、默认推理深度、支持档位、当前用户身份）
  */
 const getChatConfig = (options = {}) => {
-  return get('/Chat/config', { showLoading: false, showErrorToast: false, ...options });
+  return get('/Chat/config', {
+    showLoading: false,
+    showErrorToast: false,
+    redirectOnForbidden: false,
+    ...options
+  });
 };
 
 /**
@@ -414,6 +431,7 @@ const getChatConfig = (options = {}) => {
 const getChatSessions = (scope = 'all', options = {}) => {
   return get(`/Chat/sessions?scope=${encodeURIComponent(scope)}`, {
     showLoading: false,
+    redirectOnForbidden: false,
     ...options
   });
 };
@@ -422,7 +440,11 @@ const getChatSessions = (scope = 'all', options = {}) => {
  * 创建新会话
  */
 const createChatSession = (data = {}, options = {}) => {
-  return post('/Chat/sessions', data, { showLoading: false, ...options });
+  return post('/Chat/sessions', data, {
+    showLoading: false,
+    redirectOnForbidden: false,
+    ...options
+  });
 };
 
 /**
@@ -431,6 +453,7 @@ const createChatSession = (data = {}, options = {}) => {
 const updateChatSession = (sessionId, data, options = {}) => {
   return patch(`/Chat/sessions/${encodeURIComponent(sessionId)}`, data, {
     showLoading: false,
+    redirectOnForbidden: false,
     ...options
   });
 };
@@ -439,7 +462,10 @@ const updateChatSession = (sessionId, data, options = {}) => {
  * 删除会话（软删除）
  */
 const deleteChatSession = (sessionId, options = {}) => {
-  return del(`/Chat/sessions/${encodeURIComponent(sessionId)}`, options);
+  return del(`/Chat/sessions/${encodeURIComponent(sessionId)}`, {
+    redirectOnForbidden: false,
+    ...options
+  });
 };
 
 /**
@@ -448,6 +474,7 @@ const deleteChatSession = (sessionId, options = {}) => {
 const getChatMessages = (sessionId, options = {}) => {
   return get(`/Chat/sessions/${encodeURIComponent(sessionId)}/messages`, {
     showLoading: false,
+    redirectOnForbidden: false,
     ...options
   });
 };
@@ -459,6 +486,7 @@ const sendChatMessage = (sessionId, data, options = {}) => {
   return post(`/Chat/sessions/${encodeURIComponent(sessionId)}/messages`, data, {
     showLoading: false,
     showErrorToast: false,
+    redirectOnForbidden: false,
     ...options
   });
 };

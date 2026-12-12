@@ -57,8 +57,8 @@ Component({
   observers: {
     activeTab(nextTab) {
       if (nextTab !== 'period' && nextTab !== 'checkup') return;
-      if (this.data.currentTab === nextTab && this._initialized) return;
-      this._initialized = true;
+      if (!this._initialized) return;
+      if (this.data.currentTab === nextTab) return;
       this.setData({ currentTab: nextTab }, () => {
         this._syncActiveTab(nextTab);
       });
@@ -86,12 +86,19 @@ Component({
   methods: {
     refresh(tab) {
       const target = (tab === 'period' || tab === 'checkup') ? tab : this.properties.activeTab;
+      if (this._lastSyncTab === target && Date.now() - (this._lastSyncAt || 0) < 150) {
+        return;
+      }
       this.setData({ currentTab: target }, () => {
         this._syncActiveTab(target);
       });
     },
 
+    stopPropagation() {},
+
     _syncActiveTab(tab) {
+      this._lastSyncTab = tab;
+      this._lastSyncAt = Date.now();
       if (tab === 'period') {
         this.fetchPeriodData();
       } else {
@@ -99,63 +106,7 @@ Component({
       }
     },
 
-    onLoad(options) {
-    this.initNavbar();
-    const now = new Date();
-    const rememberedTab = wx.getStorageSync('health:lastTab');
-    const initialTab = options.tab === 'checkup' || options.tab === 'period'
-      ? options.tab
-      : (rememberedTab === 'checkup' ? 'checkup' : 'period');
-
-    this.setData({
-      currentTab: initialTab,
-      currentYear: now.getFullYear(),
-      currentMonth: now.getMonth() + 1,
-      startDate: util.formatDate(now),
-      endDate: util.formatDate(now)
-    });
-  },
-
-  onShow() {
-    const app = getApp();
-    const targetTab = app.globalData && app.globalData.targetHealthTab;
-
-    if (targetTab === 'period' || targetTab === 'checkup') {
-      app.globalData.targetHealthTab = null;
-      this.setData({ currentTab: targetTab });
-      wx.setStorageSync('health:lastTab', targetTab);
-    } else if (app.globalData && app.globalData.targetHealthTab) {
-      app.globalData.targetHealthTab = null;
-    }
-
-    this.fetchPeriodData();
-    this.fetchCheckupRecords();
-  },
-
-  initNavbar() {
-    const app = getApp();
-    const systemInfo = app.getSystemInfo();
-    const statusBarHeight = systemInfo.statusBarHeight || 20;
-    const navbarHeight = statusBarHeight + 44 + 10;
-    this.setData({ statusBarHeight, navbarHeight });
-  },
-
-  stopPropagation() {},
-
-  switchTab(e) {
-    const tab = e.detail && e.detail.value;
-    if (tab !== 'period' && tab !== 'checkup') return;
-
-    this.setData({ currentTab: tab });
-    wx.setStorageSync('health:lastTab', tab);
-    if (tab === 'period') {
-      this.fetchPeriodData();
-    } else {
-      this.fetchCheckupRecords();
-    }
-  },
-
-  async fetchPeriodData() {
+    async fetchPeriodData() {
     this.setData({ loadingPeriod: true });
 
     try {

@@ -80,8 +80,8 @@ Component({
   observers: {
     activeTab(nextTab) {
       if (nextTab !== 'weight' && nextTab !== 'play') return;
-      if (this.data.catSubTab === nextTab && this._initialized) return;
-      this._initialized = true;
+      if (!this._pageReady) return;
+      if (this.data.catSubTab === nextTab) return;
       this.setData({ catSubTab: nextTab }, () => {
         this._syncActiveTab(nextTab);
       });
@@ -98,7 +98,6 @@ Component({
     },
     ready() {
       this._pageReady = true;
-      this._initialized = true;
       this._syncActiveTab(this.data.catSubTab);
     },
     detached() {
@@ -111,6 +110,9 @@ Component({
   methods: {
     refresh(tab) {
       const target = (tab === 'weight' || tab === 'play') ? tab : this.properties.activeTab;
+      if (this._lastSyncTab === target && Date.now() - (this._lastSyncAt || 0) < 150) {
+        return;
+      }
       this.setData({ catSubTab: target }, () => {
         this._syncActiveTab(target);
       });
@@ -120,7 +122,11 @@ Component({
       this.stopPlayTimer();
     },
 
+    stopPropagation() {},
+
     _syncActiveTab(tab) {
+      this._lastSyncTab = tab;
+      this._lastSyncAt = Date.now();
       if (tab === 'play') {
         this.fetchPlayAll();
         return;
@@ -132,93 +138,7 @@ Component({
       }
     },
 
-    onLoad(options) {
-    this.initNavbar();
-    this.setData({ formDate: util.formatDate(new Date()) });
-    const rememberedTab = wx.getStorageSync('cat:lastTab');
-    const initialTab = options && (options.tab === 'weight' || options.tab === 'play')
-      ? options.tab
-      : (rememberedTab === 'play' ? 'play' : 'weight');
-    this.setData({ catSubTab: initialTab });
-  },
-
-  onReady() {
-    this._pageReady = true;
-    if (this.data.catSubTab === 'weight') {
-      this.initCanvas();
-    }
-  },
-
-  onShow() {
-    const app = getApp();
-    const target = app.globalData && app.globalData.targetCatTab;
-    if (target === 'weight' || target === 'play') {
-      app.globalData.targetCatTab = null;
-      this.setData({ catSubTab: target });
-      wx.setStorageSync('cat:lastTab', target);
-    }
-
-    if (this.data.catSubTab === 'play') {
-      this.fetchPlayAll();
-      return;
-    }
-
-    this.stopPlayTimer();
-    this.fetchWeightRecords();
-    if (this._pageReady) {
-      setTimeout(() => this.initCanvas(), 100);
-    }
-  },
-
-  onHide() {
-    this.stopPlayTimer();
-  },
-
-  onUnload() {
-    this.stopPlayTimer();
-    this.canvas = null;
-    this.ctx = null;
-  },
-
-  initNavbar() {
-    const systemInfo = getApp().getSystemInfo();
-    const statusBarHeight = systemInfo.statusBarHeight || 20;
-    this.setData({
-      statusBarHeight,
-      navbarHeight: statusBarHeight + 44 + 10
-    });
-  },
-
-  stopPropagation() {},
-
-  switchCatSubTab(e) {
-    const sub = e.detail && e.detail.value
-      ? e.detail.value
-      : e.currentTarget.dataset.sub;
-    if (sub !== 'weight' && sub !== 'play') return;
-
-    if (sub === this.data.catSubTab) {
-      if (sub === 'weight') {
-        this.fetchWeightRecords();
-      } else {
-        this.fetchPlayAll();
-      }
-      return;
-    }
-
-    this.setData({ catSubTab: sub }, () => {
-      wx.setStorageSync('cat:lastTab', sub);
-      if (sub === 'weight') {
-        this.stopPlayTimer();
-        this.fetchWeightRecords();
-        setTimeout(() => this.initCanvas(), 100);
-      } else {
-        this.fetchPlayAll();
-      }
-    });
-  },
-
-  async fetchWeightRecords() {
+    async fetchWeightRecords() {
     this.setData({ loadingWeight: true });
     try {
       const records = await api.get('/Weight/list');

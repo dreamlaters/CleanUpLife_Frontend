@@ -130,9 +130,13 @@ Page({
   },
 
   async fetchSessions() {
+    const seq = (this._fetchSeq || 0) + 1;
+    this._fetchSeq = seq;
+    const requestedScope = this.data.currentScope;
     this.setData({ loading: true });
     try {
-      const list = await api.getChatSessions(this.data.currentScope);
+      const list = await api.getChatSessions(requestedScope);
+      if (seq !== this._fetchSeq) return;
       const formatted = (Array.isArray(list) ? list : []).map(item => ({
         ...item,
         effortLabel: EFFORT_LABELS[item.defaultReasoningEffort] || 'High',
@@ -141,6 +145,7 @@ Page({
       }));
       this.setData({ sessions: formatted, loading: false });
     } catch (err) {
+      if (seq !== this._fetchSeq) return;
       console.error('获取 AI 会话列表失败', err);
       this.setData({ loading: false });
     }
@@ -169,12 +174,13 @@ Page({
   },
 
   async onTapStarter(e) {
+    if (this.data.configLoaded && !this.data.aiEnabled) return;
     const prompt = e.currentTarget.dataset.prompt || '';
     await this._createAndNavigate(prompt);
   },
 
   async _createAndNavigate(initialPrompt) {
-    if (this.data.creating) return;
+    if (this.data.creating || (this.data.configLoaded && !this.data.aiEnabled)) return;
     this.setData({ creating: true });
     try {
       const created = await api.createChatSession({

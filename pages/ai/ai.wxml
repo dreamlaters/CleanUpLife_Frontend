@@ -73,7 +73,7 @@
     <scroll-view scroll-x class="starter-scroll" show-scrollbar="{{false}}">
       <view class="starter-list">
         <view
-          class="starter-chip"
+          class="starter-chip {{configLoaded && !aiEnabled ? 'starter-chip-disabled' : ''}}"
           wx:for="{{starterPrompts}}"
           wx:key="title"
           data-prompt="{{item.prompt}}"

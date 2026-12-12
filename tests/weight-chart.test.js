@@ -10,8 +10,15 @@ const LEFT = 35;
 const WIDTH = 300;
 const LABEL_Y = 213;
 
+function resolveSourcePath(pageName, ext) {
+  if (pageName === 'cat') {
+    return path.join(__dirname, '..', 'components', 'cat-record', `cat-record.${ext}`);
+  }
+  return path.join(__dirname, '..', 'pages', pageName, `${pageName}.${ext}`);
+}
+
 function createChart(pageName, records = [], width = 345) {
-  const filename = path.join(__dirname, '..', 'pages', pageName, `${pageName}.js`);
+  const filename = resolveSourcePath(pageName, 'js');
   const requireFromPage = createRequire(filename);
   class FixedDate extends Date {
     constructor(...args) {
@@ -24,7 +31,8 @@ function createChart(pageName, records = [], width = 345) {
     require(name) {
       return name === '../../utils/api' ? {} : requireFromPage(name);
     },
-    Page(value) { definition = value; }
+    Page(value) { definition = value; },
+    Component(value) { definition = { ...value.methods, data: value.data }; }
   }, { filename });
 
   const arcs = [];
@@ -85,7 +93,7 @@ function closeTo(actual, expected) {
 
 for (const pageName of ['cat', 'pet']) {
   test(`${pageName}: weight filters offer month, three months and all, defaulting to all`, () => {
-    const filename = path.join(__dirname, '..', 'pages', pageName, `${pageName}.wxml`);
+    const filename = resolveSourcePath(pageName, 'wxml');
     const template = fs.readFileSync(filename, 'utf8');
     const ranges = Array.from(
       template.matchAll(/bindtap="onTimeRangeChange"\s+data-range="([^"]+)"/g),
@@ -101,7 +109,7 @@ for (const pageName of ['cat', 'pet']) {
     h.page.data.groupedRecords[first][0].weight = 8.125;
     h.page.drawChart();
     const point = h.points()[0];
-    const template = fs.readFileSync(path.join(__dirname, '..', 'pages', pageName, `${pageName}.wxml`), 'utf8');
+    const template = fs.readFileSync(resolveSourcePath(pageName, 'wxml'), 'utf8');
     const canvas = template.match(/<canvas\b[^>]*id="weight-canvas"[^>]*>/)[0];
     const handler = canvas.match(/bindlongtap="([^"]+)"/)[1];
     h.page[handler]({ touches: [{ x: point.x + 8, y: point.y + 8 }] });
@@ -261,7 +269,7 @@ for (const pageName of ['cat', 'pet']) {
 }
 
 test('cat: play statistics retain the weekly filter', () => {
-  const filename = path.join(__dirname, '..', 'pages', 'cat', 'cat.wxml');
+  const filename = resolveSourcePath('cat', 'wxml');
   const template = fs.readFileSync(filename, 'utf8');
   assert.match(template, /bindtap="onPlayStatsRangeChange"\s+data-range="week"/);
   assert.equal(createChart('cat').page.data.playStatsRange, 'week');

@@ -79,7 +79,7 @@ Page({
     streamingBlocks: [],
     thinkingSeconds: 0,
     errorMessage: '',
-    scrollToId: '',
+    scrollTop: 0,
 
     showSettingsSheet: false,
     showRenameModal: false,
@@ -88,6 +88,9 @@ Page({
   },
 
   onLoad(options = {}) {
+    this._pinnedToBottom = true;
+    this._scrollCounter = 100000;
+    this._lastScrollTop = 0;
     this.initHeaderMetrics();
     const sessionId = options.id ? decodeURIComponent(options.id) : '';
     const app = getApp();
@@ -124,6 +127,10 @@ Page({
     this._unloaded = true;
     this._stopThinkingTimer();
     this._clearRenderTimer();
+    if (this._abortSyncTimer) {
+      clearTimeout(this._abortSyncTimer);
+      this._abortSyncTimer = null;
+    }
     if (this._streamHandle) {
       this._streamHandle.abort();
       this._streamHandle = null;
@@ -160,6 +167,8 @@ Page({
   },
 
   async loadSessionData(sessionId, needSessionMeta) {
+    const seq = (this._loadSeq || 0) + 1;
+    this._loadSeq = seq;
     this.setData({ loading: true, errorMessage: '' });
     try {
       const tasks = [api.getChatMessages(sessionId)];
@@ -167,9 +176,12 @@ Page({
         tasks.push(api.getChatSessions('all'));
       }
       const [messages, allSessions] = await Promise.all(tasks);
+      if (this._unloaded || seq !== this._loadSeq || this.data.sessionId !== sessionId) return;
+
       const patch = {
         messages: (Array.isArray(messages) ? messages : []).map(decorateMessage),
-        loading: false
+        loading: false,
+        scrollTop: this._nextScrollTop()
       };
 
       if (Array.isArray(allSessions)) {
@@ -184,14 +196,37 @@ Page({
         }
       }
 
-      this.setData(patch, () => this._scrollToBottom());
+      this._pinnedToBottom = true;
+      this.setData(patch);
     } catch (err) {
+      if (this._unloaded || seq !== this._loadSeq || this.data.sessionId !== sessionId) return;
       console.error('加载会话消息失败', err);
       this.setData({
         loading: false,
         errorMessage: err?.message || '加载聊天记录失败，请返回重试'
       });
     }
+  },
+
+  onMessageScroll(e) {
+    const top = e.detail?.scrollTop || 0;
+    if (top < this._lastScrollTop - 24) {
+      this._pinnedToBottom = false;
+    }
+    this._lastScrollTop = top;
+  },
+
+  onScrollToLower() {
+    this._pinnedToBottom = true;
+  },
+
+  onTapLink(e) {
+    const url = e.currentTarget?.dataset?.url;
+    if (!url) return;
+    wx.setClipboardData({
+      data: url,
+      success: () => wx.showToast({ title: '已复制链接', icon: 'none' })
+    });
   },
 
   onInput(e) {
@@ -224,10 +259,11 @@ Page({
     const text = (this.data.inputText || '').trim();
     if (!text || !this.data.sessionId) return;
 
+    const sessionId = this.data.sessionId;
     const effort = this.data.reasoningEffort || 'high';
     const optimisticUserMsg = decorateMessage({
       id: `local-${Date.now()}`,
-      sessionId: this.data.sessionId,
+      sessionId,
       role: 'user',
       sender: getApp().globalData.player || null,
       isSelf: true,
@@ -235,8 +271,10 @@ Page({
       reasoningEffort: effort,
       createdAt: new Date().toISOString()
     });
+    let activeUserMessageId = optimisticUserMsg.id;
 
     this._pendingStreamText = '';
+    this._pinnedToBottom = true;
     this.setData({
       messages: this.data.messages.concat([optimisticUserMsg]),
       inputText: '',
@@ -245,35 +283,39 @@ Page({
       streamingContent: '',
       streamingBlocks: [],
       thinkingSeconds: 0,
-      errorMessage: ''
-    }, () => this._scrollToBottom());
+      errorMessage: '',
+      scrollTop: this._nextScrollTop()
+    });
 
     this._startThinkingTimer();
 
     this._streamHandle = streamChatMessage(
-      this.data.sessionId,
+      sessionId,
       {
         content: text,
         reasoningEffort: effort
       },
       {
         onThinking: (payload) => {
-          if (this._unloaded) return;
+          if (this._unloaded || this.data.sessionId !== sessionId) return;
           if (payload?.userMessage) {
+            const serverMsg = decorateMessage(payload.userMessage);
+            const prevId = activeUserMessageId;
+            activeUserMessageId = serverMsg.id;
             const updated = this.data.messages.map(m => (
-              m.id === optimisticUserMsg.id ? decorateMessage(payload.userMessage) : m
+              m.id === prevId ? serverMsg : m
             ));
             this.setData({ messages: updated });
           }
         },
         onDelta: (delta) => {
-          if (this._unloaded || !delta) return;
+          if (this._unloaded || !delta || this.data.sessionId !== sessionId) return;
           this._stopThinkingTimer();
           this._pendingStreamText += delta;
           this._scheduleStreamRender();
         },
         onDone: (payload) => {
-          if (this._unloaded) return;
+          if (this._unloaded || this.data.sessionId !== sessionId) return;
           this._finishStreaming();
 
           const nextMessages = this.data.messages.slice();
@@ -282,7 +324,7 @@ Page({
           } else if (this._pendingStreamText) {
             nextMessages.push(decorateMessage({
               id: `assistant-${Date.now()}`,
-              sessionId: this.data.sessionId,
+              sessionId,
               role: 'assistant',
               isSelf: false,
               content: this._pendingStreamText,
@@ -298,20 +340,23 @@ Page({
             streamingBlocks: [],
             canSend: Boolean((this.data.inputText || '').trim())
           };
+          if (this._pinnedToBottom) {
+            patch.scrollTop = this._nextScrollTop();
+          }
           if (payload?.session) {
             patch.session = payload.session;
           }
-          this.setData(patch, () => this._scrollToBottom());
+          this.setData(patch);
         },
         onError: (err) => {
-          if (this._unloaded) return;
+          if (this._unloaded || this.data.sessionId !== sessionId) return;
           this._finishStreaming();
           const hasPartial = Boolean(this._pendingStreamText);
           const nextMessages = this.data.messages.slice();
           if (hasPartial) {
             nextMessages.push(decorateMessage({
               id: `partial-${Date.now()}`,
-              sessionId: this.data.sessionId,
+              sessionId,
               role: 'assistant',
               isSelf: false,
               content: this._pendingStreamText,
@@ -319,9 +364,10 @@ Page({
               isPartial: true,
               createdAt: new Date().toISOString()
             }));
+            this._scheduleServerSync(sessionId);
           } else {
-            // 尚未收到任何输出，移除乐观消息并恢复输入框，方便用户一键重发
-            const idx = nextMessages.findIndex(m => m.id === optimisticUserMsg.id);
+            // 后端在首字前失败会自动回滚该条用户消息，前端同步按最新 ID 移除并恢复输入框方便重发
+            const idx = nextMessages.findIndex(m => m.id === activeUserMessageId);
             if (idx !== -1) nextMessages.splice(idx, 1);
           }
 
@@ -336,13 +382,13 @@ Page({
           });
         },
         onAbort: () => {
-          if (this._unloaded) return;
+          if (this._unloaded || this.data.sessionId !== sessionId) return;
           this._finishStreaming();
           const nextMessages = this.data.messages.slice();
           if (this._pendingStreamText) {
             nextMessages.push(decorateMessage({
               id: `aborted-${Date.now()}`,
-              sessionId: this.data.sessionId,
+              sessionId,
               role: 'assistant',
               isSelf: false,
               content: this._pendingStreamText,
@@ -358,6 +404,8 @@ Page({
             streamingBlocks: [],
             canSend: Boolean((this.data.inputText || '').trim())
           });
+          // 等后端 finally 完成部分回复落盘后静默同步，对齐真实服务端消息 ID
+          this._scheduleServerSync(sessionId);
         }
       }
     );
@@ -398,11 +446,15 @@ Page({
       this._renderTimer = null;
       if (this._unloaded || !this.data.streaming) return;
       const content = this._pendingStreamText;
-      this.setData({
+      const patch = {
         streamingContent: content,
         streamingBlocks: parseMarkdown(content)
-      }, () => this._scrollToBottom());
-    }, 60);
+      };
+      if (this._pinnedToBottom) {
+        patch.scrollTop = this._nextScrollTop();
+      }
+      this.setData(patch);
+    }, 150);
   },
 
   _clearRenderTimer() {
@@ -418,10 +470,33 @@ Page({
     this._streamHandle = null;
   },
 
+  _nextScrollTop() {
+    this._scrollCounter = (this._scrollCounter || 100000) + 1;
+    return this._scrollCounter;
+  },
+
   _scrollToBottom() {
-    this.setData({ scrollToId: '' }, () => {
-      this.setData({ scrollToId: 'msg-bottom' });
-    });
+    if (!this._pinnedToBottom) return;
+    this.setData({ scrollTop: this._nextScrollTop() });
+  },
+
+  _scheduleServerSync(sessionId) {
+    if (this._abortSyncTimer) {
+      clearTimeout(this._abortSyncTimer);
+    }
+    this._abortSyncTimer = setTimeout(async () => {
+      this._abortSyncTimer = null;
+      if (this._unloaded || this.data.streaming || this.data.sessionId !== sessionId) return;
+      try {
+        const messages = await api.getChatMessages(sessionId, { showErrorToast: false });
+        if (this._unloaded || this.data.streaming || this.data.sessionId !== sessionId) return;
+        if (Array.isArray(messages)) {
+          this.setData({ messages: messages.map(decorateMessage) });
+        }
+      } catch (_) {
+        // 静默同步失败时保留本地展示
+      }
+    }, 500);
   },
 
   copyMessageText(e) {
@@ -507,6 +582,8 @@ Page({
         isShared: this.data.session.isShared,
         reasoningEffort: this.data.reasoningEffort
       });
+      this._loadSeq = (this._loadSeq || 0) + 1;
+      this._pinnedToBottom = true;
       this.setData({
         sessionId: created.id,
         session: created,

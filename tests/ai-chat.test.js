@@ -5,7 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const root = path.join(__dirname, '..');
-const { createUtf8Decoder, createSseParser } = require(path.join(root, 'utils', 'chatStream.js'));
+const { createUtf8Decoder, createSseParser, resolveStreamTimeout } = require(path.join(root, 'utils', 'chatStream.js'));
 const { parseMarkdown } = require(path.join(root, 'utils', 'markdown.js'));
 
 test('UTF-8 decoder preserves multi-byte Chinese and Emoji split across arbitrary chunk boundaries', () => {
@@ -231,4 +231,149 @@ test('record page switches between cat and health tabs, pauses cat timer, and ho
   assert.equal(page.data.currentTab, 'weight');
   assert.equal(storage['record:lastTab'], 'weight');
   assert.deepEqual(refreshed, ['health:period', 'cat:weight']);
+});
+
+test('chat API 403 rejects with server message without redirecting to blocked page', async () => {
+  let redirectedTo = null;
+  let toastTitle = null;
+  const mockApp = {
+    _loginPromise: Promise.resolve(),
+    login: () => Promise.resolve(),
+    globalData: { token: 't1' }
+  };
+  const sandbox = {
+    wx: {
+      request(opts) {
+        opts.success({ statusCode: 403, data: { message: '无权访问该私密会话' } });
+        if (opts.complete) opts.complete();
+      },
+      redirectTo(opts) { redirectedTo = opts.url; },
+      showToast(opts) { toastTitle = opts.title; },
+      showLoading() {},
+      hideLoading() {}
+    },
+    getApp: () => mockApp,
+    console,
+    setTimeout,
+    clearTimeout,
+    encodeURIComponent,
+    module: { exports: {} },
+    exports: {}
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'utils', 'api.js'), 'utf8'), sandbox, { filename: 'api.js' });
+
+  await assert.rejects(
+    () => sandbox.module.exports.getChatMessages('private-session'),
+    (err) => err.statusCode === 403 && err.message === '无权访问该私密会话'
+  );
+  assert.equal(redirectedTo, null);
+  assert.equal(toastTitle, '无权访问该私密会话');
+});
+
+test('streamChatMessage extracts chunked 503 JSON error message, rejects truncated 200 without done, and scales timeout by effort', async () => {
+  assert.equal(resolveStreamTimeout('medium'), 180000);
+  assert.equal(resolveStreamTimeout('high'), 300000);
+  assert.equal(resolveStreamTimeout('xhigh'), 600000);
+
+  function loadStreamClient(handler) {
+    const mockApp = {
+      _loginPromise: Promise.resolve(),
+      login: () => Promise.resolve(),
+      globalData: { token: 't1' }
+    };
+    const sandbox = {
+      wx: {
+        request: handler,
+        redirectTo() { throw new Error('should not redirect on chat 403'); },
+        showToast() {},
+        showLoading() {},
+        hideLoading() {}
+      },
+      getApp: () => mockApp,
+      console,
+      setTimeout,
+      clearTimeout,
+      Uint8Array,
+      encodeURIComponent,
+      module: { exports: {} },
+      exports: {}
+    };
+    sandbox.require = (id) => (id === './api'
+      ? { BASE_URL: 'https://example.test', refreshLogin: () => Promise.resolve() }
+      : require(id));
+    vm.runInNewContext(fs.readFileSync(path.join(root, 'utils', 'chatStream.js'), 'utf8'), sandbox, { filename: 'chatStream.js' });
+    return sandbox.module.exports.streamChatMessage;
+  }
+
+  // 1) 分块模式下 503 返回体经由 onChunkReceived 到达，res.data 为空
+  let headersCb = null;
+  let chunkCb = null;
+  let reqOpts = null;
+  const stream503 = loadStreamClient((opts) => {
+    reqOpts = opts;
+    return {
+      onHeadersReceived(cb) { headersCb = cb; },
+      onChunkReceived(cb) { chunkCb = cb; },
+      abort() {}
+    };
+  });
+
+  let capturedError = null;
+  stream503('s1', { content: 'hi', reasoningEffort: 'xhigh' }, {
+    onError: (err) => { capturedError = err; }
+  });
+  await Promise.resolve();
+  assert.equal(reqOpts.timeout, 600000);
+  headersCb({ statusCode: 503 });
+  const errBuf = Buffer.from(JSON.stringify({ message: 'AI 助手暂未配置完成，请稍后再试' }), 'utf8');
+  chunkCb({ data: errBuf.buffer.slice(errBuf.byteOffset, errBuf.byteOffset + errBuf.byteLength) });
+  reqOpts.success({ statusCode: 503, data: '' });
+  assert.equal(capturedError?.statusCode, 503);
+  assert.equal(capturedError?.message, 'AI 助手暂未配置完成，请稍后再试');
+
+  // 2) 200 结束但未收到 done 事件应按中断报错，不误调 onDone
+  let doneCalled = false;
+  let truncatedErr = null;
+  let chunkCb2 = null;
+  let reqOpts2 = null;
+  const streamTruncated = loadStreamClient((opts) => {
+    reqOpts2 = opts;
+    return {
+      onHeadersReceived() {},
+      onChunkReceived(cb) { chunkCb2 = cb; },
+      abort() {}
+    };
+  });
+  streamTruncated('s1', { content: 'hi', reasoningEffort: 'high' }, {
+    onDone: () => { doneCalled = true; },
+    onError: (err) => { truncatedErr = err; }
+  });
+  await Promise.resolve();
+  const partialBuf = Buffer.from('event: delta\ndata: {"content":"半截内容"}\n\n', 'utf8');
+  chunkCb2({ data: partialBuf.buffer.slice(partialBuf.byteOffset, partialBuf.byteOffset + partialBuf.byteLength) });
+  reqOpts2.success({ statusCode: 200, data: '' });
+  assert.equal(doneCalled, false);
+  assert.ok(truncatedErr && truncatedErr.message.includes('中断'));
+});
+
+test('parseMarkdown supports tables, h4-h6 headings, italic, and links', () => {
+  const md = [
+    '#### 小节标题',
+    '看这个 *斜体* 和 [GitHub](https://github.com) 链接。',
+    '| 猫猫 | 体重 |',
+    '| --- | --- |',
+    '| **豌豆黄** | 9.6 斤 |',
+    '| 小立夏 | 8.4 斤 |'
+  ].join('\n');
+
+  const blocks = parseMarkdown(md);
+  assert.equal(blocks[0].type, 'heading');
+  assert.equal(blocks[0].level, 4);
+  assert.ok(blocks[1].spans.some(s => s.type === 'italic' && s.text === '斜体'));
+  assert.ok(blocks[1].spans.some(s => s.type === 'link' && s.text === 'GitHub' && s.url === 'https://github.com'));
+  assert.equal(blocks[2].type, 'table');
+  assert.equal(blocks[2].headers.length, 2);
+  assert.equal(blocks[2].rows.length, 2);
+  assert.equal(blocks[2].rows[0][0][0].type, 'bold');
+  assert.equal(blocks[2].rows[0][0][0].text, '豌豆黄');
 });

@@ -170,6 +170,10 @@
   color: var(--primary-dark);
 }
 
+.starter-chip-disabled {
+  opacity: 0.45;
+}
+
 .session-section {
   padding: 4rpx 24rpx 24rpx;
 }
