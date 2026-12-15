@@ -108,6 +108,18 @@
   transition: all 0.16s ease;
 }
 
+.model-pills {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.model-pill {
+  height: auto;
+  min-height: 54rpx;
+  word-break: break-all;
+}
+
 .preset-pill-active {
   background: #f6e4dc;
   color: var(--primary-dark);
@@ -256,6 +268,7 @@
 
 .session-badges {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 8rpx;
   flex-wrap: wrap;
@@ -276,6 +289,12 @@
 .badge-private {
   background: #f1e7da;
   color: #7c6c5d;
+}
+
+.badge-model {
+  background: #f1e7da;
+  color: #75543c;
+  word-break: break-all;
 }
 
 .badge-effort {

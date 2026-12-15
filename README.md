@@ -18,7 +18,7 @@ WeChat Mini Program for personal life management — track products, shopping li
 - **Period Tracking** — Menstrual cycle calendar, predictions, and statistics
 - **Health Checkups** — Medical record tracking with standardized checkup items and normal ranges
 - **Yearly Goals** — Goal management with sub-goals and progress tracking for two people (🐷 & 🫏)
-- **AI Chat** — Multi-turn streaming AI assistant powered by Microsoft Foundry, with personal or two-person shared sessions and selectable reasoning effort (`Medium`, `High` default, `XHigh`)
+- **AI Chat** — Multi-turn streaming AI assistant powered by Microsoft Foundry, with personal or two-person shared sessions, selectable models (GPT-6.2 Sol or Astra), and independent reasoning effort (`Medium`, `High` default, `XHigh`)
 - **Retirement Savings** — Shared net-worth goal with personal accounts, mortgage tracking, monthly check-ins, and trends. Long-press a trend point to see its month, exact yuan amount, and provisional status when applicable. Chart tooltips remain visible after release and clear on the next chart touch, cancellation, or redraw.
 
 ## Project Structure
@@ -49,6 +49,7 @@ components/
 
 utils/
   api.js          # REST API client with auto-retry on token expiration
+  chatModels.js   # Chat deployment options, selection and display labels
   constants.js    # Categories, locations, countries, checkup definitions
   dateAxis.js     # Shared proportional date-axis positions and non-overlapping labels
   chartTooltip.js # Shared canvas point hit-testing and bounded value callouts
@@ -72,6 +73,12 @@ behaviors/
 1. Import the project in [WeChat DevTools](https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html)
 2. Set AppID: `wx1815cbe400c07c23`
 3. Enable ES6, PostCSS, and minification in project settings
+
+### AI chat model selection
+
+`GET /Chat/config` supplies the selectable deployment names in `models` and the initial `defaultModel` (currently `gpt-6.2-sol`). The hub uses the selection for both new conversations and starter prompts. Chat reuses the hub's configuration or loads it on direct entry. Existing conversations start with their `session.defaultModel` when available. Starting a new conversation from chat carries over the current selection.
+
+The optional `model` field on session creation and message POSTs (streaming or non-streaming) is the full deployment name, e.g. `gpt-6.2-astra`. Switching changes only the next send; the server saves the selection on send, without a separate PATCH. Each historical reply shows only its own `message.model`. Without a usable `models` list, the selector is hidden and requests omit `model` so the server can use its existing defaults.
 
 ### Home dashboard contract and rollout
 

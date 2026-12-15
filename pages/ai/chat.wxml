@@ -82,6 +82,7 @@
               <app-icon name="sparkle" size="24" />
             </view>
             <text class="ai-name">AI 助手</text>
+            <text class="ai-model-pill" wx:if="{{item.modelLabel}}">{{item.modelLabel}}</text>
             <text class="ai-effort-pill" wx:if="{{item.effortLabel}}">{{item.effortLabel}}</text>
             <text class="ai-duration" wx:if="{{item.durationText}}">{{item.durationText}}</text>
           </view>
@@ -194,14 +195,15 @@
             <app-icon name="sparkle" size="24" />
           </view>
           <text class="ai-name">AI 助手</text>
-          <text class="ai-effort-pill">{{effortLabel}}</text>
+          <text class="ai-model-pill" wx:if="{{streamingModelLabel}}">{{streamingModelLabel}}</text>
+          <text class="ai-effort-pill">{{streamingEffortLabel}}</text>
         </view>
 
         <!-- 首字到达前：深度思考呼吸态 -->
         <view class="bubble bubble-ai bubble-thinking" wx:if="{{!streamingContent}}">
           <view class="thinking-row">
             <view class="thinking-dot"></view>
-            <text class="thinking-text">正在深度思考（{{effortLabel}}）· {{thinkingSeconds}}s</text>
+            <text class="thinking-text">正在深度思考（{{streamingEffortLabel}}）· {{thinkingSeconds}}s</text>
           </view>
           <text class="thinking-hint">高推理深度会先进行更充分的思考，请稍候片刻</text>
         </view>
@@ -285,6 +287,18 @@
 
   <!-- 底部输入区 -->
   <view class="composer-wrap" style="padding-bottom: {{keyboardHeight > 0 ? keyboardHeight + 'px' : ''}};">
+    <view class="effort-switcher model-switcher" wx:if="{{!loading && modelOptions.length}}">
+      <text class="effort-switcher-label">下一条模型</text>
+      <view
+        class="effort-chip model-chip {{model === item.value ? 'effort-chip-active' : ''}}"
+        wx:for="{{modelOptions}}"
+        wx:key="value"
+        data-model="{{item.value}}"
+        bindtap="onChangeModel"
+      >
+        <text>{{item.label}}</text>
+      </view>
+    </view>
     <view class="composer-toolbar">
       <view class="effort-switcher">
         <text class="effort-switcher-label">思考</text>
@@ -312,7 +326,7 @@
         show-confirm-bar="{{false}}"
         adjust-position="{{false}}"
         cursor-spacing="18"
-        disabled="{{streaming}}"
+        disabled="{{streaming || creating}}"
         bindinput="onInput"
         bindkeyboardheightchange="onKeyboardHeightChange"
         bindconfirm="onSend"
@@ -326,7 +340,7 @@
         <app-icon name="stop" size="30" />
       </view>
       <view
-        class="send-btn {{canSend ? 'send-btn-ready' : 'send-btn-disabled'}}"
+        class="send-btn {{canSend && !loading && !creating ? 'send-btn-ready' : 'send-btn-disabled'}}"
         wx:else
         bindtap="onSend"
         aria-label="发送"
@@ -353,7 +367,7 @@
         <app-icon name="{{session.isShared ? 'lock' : 'users'}}" size="32" />
         <text>{{session.isShared ? '改为仅自己可见' : '设为两人共享'}}</text>
       </view>
-      <view class="sheet-item" bindtap="createFreshSession">
+      <view class="sheet-item" wx:if="{{!loading && !creating}}" bindtap="createFreshSession">
         <app-icon name="plus" size="32" />
         <text>开启一个新对话</text>
       </view>

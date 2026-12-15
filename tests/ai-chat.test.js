@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const { createHarness, flush } = require('./mini-program-harness');
 
 const root = path.join(__dirname, '..');
 const { createUtf8Decoder, createSseParser, resolveStreamTimeout } = require(path.join(root, 'utils', 'chatStream.js'));
@@ -40,7 +41,7 @@ test('SSE parser handles split frames, CRLF endings, and JSON events', () => {
   ]);
 });
 
-test('streamChatMessage sends reasoningEffort with enableChunked, streams chunks, and supports abort', async () => {
+test('streamChatMessage sends model and reasoningEffort with enableChunked, streams chunks, and supports abort', async () => {
   let capturedReq = null;
   let chunkCb = null;
   let aborted = false;
@@ -95,7 +96,7 @@ test('streamChatMessage sends reasoningEffort with enableChunked, streams chunks
 
   const handle = sandbox.module.exports.streamChatMessage(
     'session-1',
-    { content: '你好', reasoningEffort: 'xhigh' },
+    { content: '你好', reasoningEffort: 'xhigh', model: 'gpt-6.2-astra' },
     {
       onDelta: (d) => deltas.push(d),
       onDone: (p) => { donePayload = p; },
@@ -108,7 +109,7 @@ test('streamChatMessage sends reasoningEffort with enableChunked, streams chunks
   assert.equal(capturedReq.url, 'https://example.test/Chat/sessions/session-1/messages/stream');
   assert.equal(capturedReq.enableChunked, true);
   assert.equal(capturedReq.header['X-Auth-Token'], 'test-token');
-  assert.deepEqual(capturedReq.data, { content: '你好', reasoningEffort: 'xhigh' });
+  assert.deepEqual(capturedReq.data, { content: '你好', reasoningEffort: 'xhigh', model: 'gpt-6.2-astra' });
 
   const sseChunk = Buffer.from(
     'event: delta\ndata: {"content":"第一"}\n\nevent: delta\ndata: {"content":"第二"}\n\nevent: done\ndata: {"session":{"id":"session-1"}}\n\n',
@@ -122,6 +123,190 @@ test('streamChatMessage sends reasoningEffort with enableChunked, streams chunks
   handle.abort();
   assert.equal(aborted, true);
   assert.equal(onAbortCalled, true);
+});
+
+const sol = 'gpt-6.2-sol';
+const astra = 'gpt-6.2-astra';
+const config = { models: [astra, sol], defaultModel: sol };
+const tap = dataset => ({ currentTarget: { dataset } });
+
+function loadAiPage(h, name) {
+  const filename = path.join(root, 'pages', 'ai', `${name}.js`);
+  let page;
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
+    Page(definition) { page = definition; },
+    getApp: () => h.app,
+    wx: { getStorageSync() {}, setStorageSync() {}, navigateTo() {} },
+    require(id) {
+      if (id === '../../utils/api') return h.api;
+      if (id === '../../utils/chatStream') {
+        return {
+          streamChatMessage(sessionId, request, callbacks) {
+            h.stream = { sessionId, request: structuredClone(request), ...callbacks };
+            return { abort: callbacks.onAbort };
+          }
+        };
+      }
+      return require(path.resolve(path.dirname(filename), id));
+    },
+    console, setInterval, clearInterval, setTimeout, clearTimeout
+  }, { filename });
+  page.setData = (patch, cb) => {
+    Object.assign(page.data, structuredClone(patch));
+    if (cb) cb();
+  };
+  return page;
+}
+
+test('hub honors config, uses the starter selection, and shares config and session with chat', async t => {
+  const h = createHarness();
+  const hub = loadAiPage(h, 'ai');
+  hub.onLoad();
+  await flush();
+  h.respond(0, 200, { ...config, models: [astra, sol, astra, '', null] });
+  await flush();
+  assert.equal(hub.data.model, sol);
+  assert.deepEqual(hub.data.modelOptions.map(o => o.value), [astra, sol]);
+  hub.onSelectModel(tap({ model: astra }));
+  hub.onSelectEffort(tap({ effort: 'medium' }));
+  const creating = hub.onTapStarter(tap({ prompt: '周末去哪儿？' }));
+  hub.startNewChat();
+  await flush();
+  assert.equal(h.requests.length, 2);
+  assert.deepEqual(structuredClone(h.requests[1].data), { model: astra, reasoningEffort: 'medium', isShared: false });
+  h.respond(1, 200, { id: 's', defaultModel: astra, defaultReasoningEffort: 'medium', isShared: false });
+  await creating;
+
+  const chat = loadAiPage(h, 'chat');
+  t.after(() => chat.onUnload());
+  chat.onLoad({ id: 's' });
+  await flush();
+  assert.deepEqual(h.requests.map(r => new URL(r.url).pathname), ['/Chat/config', '/Chat/sessions', '/Chat/sessions/s/messages']);
+  h.respond(2, 200, [{ role: 'assistant', content: '旧回复' }, { role: 'assistant', content: '另一条', model: sol }]);
+  await flush();
+  assert.equal(chat.data.model, astra);
+  assert.deepEqual(chat.data.messages.map(m => m.modelLabel), ['', 'GPT-6.2 Sol']);
+  chat.onSend();
+  assert.deepEqual(h.stream.request, { content: '周末去哪儿？', model: astra, reasoningEffort: 'medium' });
+  chat.onChangeModel(tap({ model: sol }));
+  chat.onChangeEffort(tap({ effort: 'xhigh' }));
+  assert.equal(chat.data.streamingModelLabel, 'GPT-6.2 Astra');
+  assert.equal(chat.data.streamingEffortLabel, 'Medium');
+  h.stream.onDone({
+    session: { id: 's', defaultModel: astra, isShared: false },
+    assistantMessage: { role: 'assistant', content: '去公园', model: astra }
+  });
+  assert.deepEqual(chat.data.messages.filter(m => m.role === 'assistant').map(m => m.modelLabel), ['', 'GPT-6.2 Sol', 'GPT-6.2 Astra']);
+  chat.onInput({ detail: { value: '还有呢？' } });
+  chat.onSend();
+  assert.deepEqual(h.stream.request, { content: '还有呢？', model: sol, reasoningEffort: 'xhigh' });
+  h.stream.onDelta('去看展');
+  chat.onChangeModel(tap({ model: astra }));
+  chat.onStopStreaming();
+  assert.equal(chat.data.messages.at(-1).model, sol);
+  const fresh = chat.createFreshSession();
+  chat.createFreshSession();
+  await flush();
+  assert.equal(h.requests.length, 4);
+  assert.deepEqual(structuredClone(h.requests[3].data), { model: astra, reasoningEffort: 'xhigh', isShared: false });
+  h.respond(3, 200, { id: 'new', defaultModel: astra });
+  await fresh;
+  assert.equal(chat.data.model, astra);
+  assert.equal(chat.data.messages.length, 0);
+});
+
+test('opening history while config is in flight reuses the request and keeps the session deployment', async t => {
+  const h = createHarness();
+  const hub = loadAiPage(h, 'ai');
+  hub.onLoad();
+  hub.onShow();
+  await flush();
+  h.respond(1, 200, [{ id: 's', defaultModel: 'custom-deployment' }]);
+  await flush();
+  assert.equal(hub.data.sessions[0].modelLabel, 'custom-deployment');
+  hub.openSession(tap({ id: 's' }));
+  const chat = loadAiPage(h, 'chat');
+  t.after(() => chat.onUnload());
+  chat.onLoad({ id: 's' });
+  await flush();
+  assert.deepEqual(h.requests.map(r => new URL(r.url).pathname), ['/Chat/config', '/Chat/sessions', '/Chat/sessions/s/messages']);
+  h.respond(2, 200, [{ role: 'assistant', model: 'retired', content: '旧回复' }]);
+  await flush();
+  assert.equal(chat.data.messages[0].modelLabel, 'retired');
+  h.respond(0, 200, { models: [sol, 'custom-deployment'], defaultModel: sol });
+  await flush();
+  assert.equal(chat.data.model, 'custom-deployment');
+  assert.equal(hub.data.model, sol);
+});
+
+test('direct chat restores the session model regardless of config arrival order and ignores stale navigation', async t => {
+  for (const configFirst of [true, false]) {
+    const h = createHarness();
+    h.app.globalData.pendingChatSession = { id: 'other' };
+    h.app.globalData.pendingChatPrompt = '不应带入';
+    h.app.globalData.pendingChatConfig = { models: [sol] };
+    const chat = loadAiPage(h, 'chat');
+    t.after(() => chat.onUnload());
+    chat.onLoad({ id: 's' });
+    await flush();
+    assert.deepEqual(h.requests.map(r => new URL(r.url).pathname), ['/Chat/config', '/Chat/sessions/s/messages', '/Chat/sessions']);
+    if (configFirst) h.respond(0, 200, config);
+    await flush();
+    h.respond(1, 200, []);
+    h.respond(2, 200, [{ id: 's', defaultModel: astra }]);
+    await flush();
+    if (!configFirst) h.respond(0, 200, config);
+    await flush();
+    assert.equal(chat.data.inputText, '');
+    assert.equal(chat.data.model, astra);
+    chat.onChangeModel(tap({ model: 'unlisted' }));
+    chat.onInput({ detail: { value: '你好' } });
+    chat.onSend();
+    assert.equal(h.stream.request.model, astra);
+    h.stream.onThinking({ userMessage: { id: 'u', role: 'user', model: sol } });
+    assert.equal(chat.data.streamingModelLabel, 'GPT-6.2 Sol');
+    h.stream.onDelta('部分回复');
+    h.stream.onError(new Error('中断'));
+    assert.equal(chat.data.messages.at(-1).model, sol);
+  }
+});
+
+test('legacy config omits model on creation and send, even with an unlisted session default', async t => {
+  const h = createHarness();
+  const hub = loadAiPage(h, 'ai');
+  hub.onLoad();
+  const creating = hub.startNewChat();
+  await flush();
+  h.respond(0, 200, { enabled: true });
+  await flush();
+  assert.equal(hub.data.modelOptions.length, 0);
+  assert.equal('model' in h.requests[1].data, false);
+  h.respond(1, 200, { id: 'legacy', defaultModel: astra });
+  await creating;
+  const chat = loadAiPage(h, 'chat');
+  t.after(() => chat.onUnload());
+  chat.onLoad({ id: 'legacy' });
+  await flush();
+  h.respond(2, 200, []);
+  await flush();
+  assert.equal(chat.data.modelOptions.length, 0);
+  chat.onInput({ detail: { value: '你好' } });
+  chat.onSend();
+  assert.equal('model' in h.stream.request, false);
+  assert.equal(chat.data.streamingModelLabel, '');
+  h.stream.onDone({ assistantMessage: { role: 'assistant', content: '你好' } });
+  assert.equal(chat.data.messages.at(-1).modelLabel, '');
+});
+
+test('non-streaming send forwards the full deployment name with reasoning effort', async () => {
+  const h = createHarness();
+  const request = { content: '你好', model: astra, reasoningEffort: 'high' };
+  const sent = h.api.sendChatMessage('s', request);
+  await flush();
+  assert.equal(new URL(h.requests[0].url).pathname, '/Chat/sessions/s/messages');
+  assert.deepEqual(h.requests[0].data, request);
+  h.respond(0, 200, { assistantMessage: { model: astra } });
+  assert.equal((await sent).assistantMessage.model, astra);
 });
 
 test('parseMarkdown parses headings, lists, code blocks, quotes, and inline bold/code', () => {
