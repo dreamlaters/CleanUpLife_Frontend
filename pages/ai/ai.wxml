@@ -19,7 +19,7 @@
       </view>
     </view>
 
-    <!-- 新建选项：归属、模型和思考深度 -->
+    <!-- 新建选项：归属 & 推理强度 -->
     <view class="preset-panel">
       <view class="preset-row">
         <text class="preset-label">对话归属</text>
@@ -39,21 +39,6 @@
           >
             <app-icon name="users" size="24" />
             <text>两人共享</text>
-          </view>
-        </view>
-      </view>
-
-      <view class="preset-row" wx:if="{{modelOptions.length}}">
-        <text class="preset-label">对话模型</text>
-        <view class="preset-pills model-pills">
-          <view
-            class="preset-pill model-pill {{model === item.value ? 'preset-pill-active' : ''}}"
-            wx:for="{{modelOptions}}"
-            wx:key="value"
-            data-model="{{item.value}}"
-            bindtap="onSelectModel"
-          >
-            <text>{{item.label}}</text>
           </view>
         </view>
       </view>
@@ -136,7 +121,6 @@
           <view class="session-badges">
             <text class="badge badge-shared" wx:if="{{item.isShared}}">💑 两人共享</text>
             <text class="badge badge-private" wx:else>私密</text>
-            <text class="badge badge-model" wx:if="{{item.modelLabel}}">{{item.modelLabel}}</text>
             <text class="badge badge-effort">{{item.effortLabel}}</text>
             <text class="badge badge-owner" wx:if="{{item.isShared && !item.isOwner}}">{{item.ownerLabel}}创建</text>
           </view>

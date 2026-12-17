@@ -172,12 +172,6 @@ page {
   padding-left: 4rpx;
 }
 
-.ai-header {
-  flex-wrap: wrap;
-  max-width: 100%;
-  box-sizing: border-box;
-}
-
 .partner-badge {
   padding: 3rpx 12rpx;
   border-radius: 999rpx;
@@ -207,7 +201,6 @@ page {
   color: var(--text-secondary);
 }
 
-.ai-model-pill,
 .ai-effort-pill {
   padding: 2rpx 10rpx;
   border-radius: 999rpx;
@@ -215,12 +208,6 @@ page {
   color: var(--primary-dark);
   font-size: 19rpx;
   font-weight: 700;
-}
-
-.ai-model-pill {
-  background: #f1e7da;
-  color: #75543c;
-  word-break: break-all;
 }
 
 .ai-duration {
@@ -558,17 +545,6 @@ page {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.model-switcher {
-  flex-wrap: wrap;
-  margin-bottom: 12rpx;
-}
-
-.model-chip {
-  height: auto;
-  min-height: 52rpx;
-  word-break: break-all;
 }
 
 .effort-chip-active {

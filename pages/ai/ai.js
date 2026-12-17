@@ -1,9 +1,8 @@
 /**
  * AI 会话中心（底部 C 位 Tab 页）
- * 负责快速发起新对话（可选归属、模型和思考深度）及管理历史会话
+ * 负责快速发起新对话（可选个人/两人共享 + Reasoning Effort）及管理历史会话
  */
 const api = require('../../utils/api');
-const { modelLabel, getModelSettings } = require('../../utils/chatModels');
 
 const EFFORT_OPTIONS = [
   { value: 'medium', shortLabel: 'Medium', label: '中等推理' },
@@ -62,8 +61,6 @@ Page({
     disabledReason: '',
 
     newIsShared: false,
-    modelOptions: [],
-    model: '',
     newReasoningEffort: 'high',
     effortOptions: EFFORT_OPTIONS,
     starterPrompts: STARTER_PROMPTS,
@@ -115,22 +112,13 @@ Page({
 
   stopPropagation() {},
 
-  loadConfig() {
-    if (!this._configRequest) {
-      this._configRequest = this._fetchConfig().finally(() => { this._configRequest = null; });
-    }
-    return this._configRequest;
-  },
-
-  async _fetchConfig() {
+  async loadConfig() {
     try {
       const cfg = await api.getChatConfig();
-      this._config = cfg;
       const allowed = Array.isArray(cfg?.reasoningEfforts) && cfg.reasoningEfforts.length
         ? EFFORT_OPTIONS.filter(opt => cfg.reasoningEfforts.includes(opt.value))
         : EFFORT_OPTIONS;
       this.setData({
-        ...getModelSettings(cfg, this.data.model),
         configLoaded: true,
         aiEnabled: cfg?.enabled !== false,
         disabledReason: cfg?.disabledReason || '',
@@ -139,7 +127,6 @@ Page({
     } catch (err) {
       console.warn('获取 AI 配置失败', err);
     }
-    return this._config;
   },
 
   async fetchSessions() {
@@ -152,7 +139,6 @@ Page({
       if (seq !== this._fetchSeq) return;
       const formatted = (Array.isArray(list) ? list : []).map(item => ({
         ...item,
-        modelLabel: modelLabel(item.defaultModel),
         effortLabel: EFFORT_LABELS[item.defaultReasoningEffort] || 'High',
         ownerLabel: OWNER_LABELS[item.owner] || '成员',
         timeText: formatRelativeTime(item.updatedAt || item.createdAt)
@@ -168,13 +154,6 @@ Page({
   onSelectShared(e) {
     const shared = e.currentTarget.dataset.shared === 'true';
     this.setData({ newIsShared: shared });
-  },
-
-  onSelectModel(e) {
-    const model = e.currentTarget.dataset.model;
-    if (!this.data.creating && this.data.modelOptions.some(option => option.value === model)) {
-      this.setData({ model });
-    }
   },
 
   onSelectEffort(e) {
@@ -204,16 +183,11 @@ Page({
     if (this.data.creating || (this.data.configLoaded && !this.data.aiEnabled)) return;
     this.setData({ creating: true });
     try {
-      if (this._configRequest) await this._configRequest;
-      if (this.data.configLoaded && !this.data.aiEnabled) return;
-      const model = this.data.model;
-      const request = {
+      const created = await api.createChatSession({
         isShared: this.data.newIsShared,
         reasoningEffort: this.data.newReasoningEffort
-      };
-      if (model) request.model = model;
-      const created = await api.createChatSession(request);
-      this._navigateToChat({ ...created, defaultModel: created.defaultModel || model }, initialPrompt);
+      });
+      this._navigateToChat(created, initialPrompt);
     } catch (err) {
       console.error('创建会话失败', err);
     } finally {
@@ -233,7 +207,6 @@ Page({
     app.globalData = app.globalData || {};
     app.globalData.pendingChatSession = session;
     app.globalData.pendingChatPrompt = initialPrompt || '';
-    app.globalData.pendingChatConfig = this._configRequest || this._config;
     wx.navigateTo({
       url: `/pages/ai/chat?id=${encodeURIComponent(session.id)}`
     });

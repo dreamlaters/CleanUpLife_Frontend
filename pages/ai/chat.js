@@ -1,9 +1,8 @@
 /**
  * AI 沉浸式全屏对话页（无 TabBar）
- * 支持：SSE 流式输出、停止生成、深度思考计时、切换模型与思考深度、两人共享会话三方气泡区分
+ * 支持：SSE 流式输出、停止生成、深度思考计时、Medium/High/XHigh 随时切换、两人共享会话三方气泡区分
  */
 const api = require('../../utils/api');
-const { modelLabel, getModelSettings } = require('../../utils/chatModels');
 const { streamChatMessage } = require('../../utils/chatStream');
 const { parseMarkdown } = require('../../utils/markdown');
 
@@ -45,7 +44,6 @@ function decorateMessage(msg) {
     ...msg,
     timeText: formatClock(msg.createdAt),
     senderLabel: SENDER_LABELS[msg.sender] || '另一半',
-    modelLabel: modelLabel(msg.model),
     effortLabel: msg.reasoningEffort ? (EFFORT_LABELS[msg.reasoningEffort] || msg.reasoningEffort) : '',
     durationText: isAssistant ? formatDuration(msg.durationMs) : '',
     blocks: isAssistant ? parseMarkdown(msg.content || '') : []
@@ -67,21 +65,16 @@ Page({
       defaultReasoningEffort: 'high'
     },
 
-    modelOptions: [],
-    model: '',
     effortOptions: EFFORT_OPTIONS,
     reasoningEffort: 'high',
     effortLabel: 'High',
 
     loading: false,
-    creating: false,
     messages: [],
     inputText: '',
     canSend: false,
 
     streaming: false,
-    streamingModelLabel: '',
-    streamingEffortLabel: '',
     streamingContent: '',
     streamingBlocks: [],
     thinkingSeconds: 0,
@@ -102,17 +95,14 @@ Page({
     const sessionId = options.id ? decodeURIComponent(options.id) : '';
     const app = getApp();
     const pendingSession = app?.globalData?.pendingChatSession;
-    const hasSession = pendingSession && pendingSession.id === sessionId;
-    const pendingPrompt = hasSession ? app.globalData.pendingChatPrompt || '' : '';
-    const pendingConfig = hasSession && app.globalData.pendingChatConfig;
+    const pendingPrompt = app?.globalData?.pendingChatPrompt || '';
 
     if (app && app.globalData) {
       app.globalData.pendingChatSession = null;
       app.globalData.pendingChatPrompt = '';
-      app.globalData.pendingChatConfig = null;
     }
 
-    const initialSession = hasSession
+    const initialSession = (pendingSession && pendingSession.id === sessionId)
       ? pendingSession
       : { ...this.data.session, id: sessionId };
     const effort = EFFORT_LABELS[initialSession.defaultReasoningEffort]
@@ -129,19 +119,7 @@ Page({
     });
 
     if (sessionId) {
-      this.loadModelConfig(pendingConfig);
-      this.loadSessionData(sessionId, !hasSession);
-    }
-  },
-
-  async loadModelConfig(pendingConfig) {
-    try {
-      const cfg = await (pendingConfig || api.getChatConfig());
-      if (this._unloaded) return;
-      this._config = cfg;
-      this.setData(getModelSettings(cfg, this.data.session.defaultModel));
-    } catch (err) {
-      console.warn('获取 AI 模型配置失败', err);
+      this.loadSessionData(sessionId, !pendingSession);
     }
   },
 
@@ -213,7 +191,6 @@ Page({
             ? matched.defaultReasoningEffort
             : 'high';
           patch.session = matched;
-          patch.model = getModelSettings(this._config, matched.defaultModel).model;
           patch.reasoningEffort = effort;
           patch.effortLabel = EFFORT_LABELS[effort];
         }
@@ -277,30 +254,21 @@ Page({
     wx.setStorageSync('ai:preferredEffort', effort);
   },
 
-  onChangeModel(e) {
-    const model = e.currentTarget.dataset.model;
-    if (!this.data.loading && !this.data.creating && this.data.modelOptions.some(option => option.value === model)) {
-      this.setData({ model });
-    }
-  },
-
   onSend() {
-    if (this.data.streaming || this.data.loading || this.data.creating) return;
+    if (this.data.streaming) return;
     const text = (this.data.inputText || '').trim();
     if (!text || !this.data.sessionId) return;
 
     const sessionId = this.data.sessionId;
     const effort = this.data.reasoningEffort || 'high';
-    const request = { content: text, reasoningEffort: effort };
-    if (this.data.model) request.model = this.data.model;
-    let activeModel = request.model || '';
     const optimisticUserMsg = decorateMessage({
       id: `local-${Date.now()}`,
       sessionId,
       role: 'user',
       sender: getApp().globalData.player || null,
       isSelf: true,
-      ...request,
+      content: text,
+      reasoningEffort: effort,
       createdAt: new Date().toISOString()
     });
     let activeUserMessageId = optimisticUserMsg.id;
@@ -312,8 +280,6 @@ Page({
       inputText: '',
       canSend: false,
       streaming: true,
-      streamingModelLabel: modelLabel(activeModel),
-      streamingEffortLabel: EFFORT_LABELS[effort],
       streamingContent: '',
       streamingBlocks: [],
       thinkingSeconds: 0,
@@ -325,21 +291,22 @@ Page({
 
     this._streamHandle = streamChatMessage(
       sessionId,
-      request,
+      {
+        content: text,
+        reasoningEffort: effort
+      },
       {
         onThinking: (payload) => {
           if (this._unloaded || this.data.sessionId !== sessionId) return;
-          activeModel = payload?.model || payload?.userMessage?.model || activeModel;
-          const patch = { streamingModelLabel: modelLabel(activeModel) };
           if (payload?.userMessage) {
             const serverMsg = decorateMessage(payload.userMessage);
             const prevId = activeUserMessageId;
             activeUserMessageId = serverMsg.id;
-            patch.messages = this.data.messages.map(m => (
+            const updated = this.data.messages.map(m => (
               m.id === prevId ? serverMsg : m
             ));
+            this.setData({ messages: updated });
           }
-          this.setData(patch);
         },
         onDelta: (delta) => {
           if (this._unloaded || !delta || this.data.sessionId !== sessionId) return;
@@ -361,7 +328,6 @@ Page({
               role: 'assistant',
               isSelf: false,
               content: this._pendingStreamText,
-              model: activeModel,
               reasoningEffort: effort,
               createdAt: new Date().toISOString()
             }));
@@ -394,7 +360,6 @@ Page({
               role: 'assistant',
               isSelf: false,
               content: this._pendingStreamText,
-              model: activeModel,
               reasoningEffort: effort,
               isPartial: true,
               createdAt: new Date().toISOString()
@@ -427,7 +392,6 @@ Page({
               role: 'assistant',
               isSelf: false,
               content: this._pendingStreamText,
-              model: activeModel,
               reasoningEffort: effort,
               isPartial: true,
               createdAt: new Date().toISOString()
@@ -609,26 +573,20 @@ Page({
   },
 
   async createFreshSession() {
-    if (this.data.creating || this.data.loading) return;
-    this.setData({ showSettingsSheet: false, creating: true });
+    this.setData({ showSettingsSheet: false });
     if (this.data.streaming) {
       this.onStopStreaming();
     }
     try {
-      const model = this.data.model;
-      const request = {
+      const created = await api.createChatSession({
         isShared: this.data.session.isShared,
         reasoningEffort: this.data.reasoningEffort
-      };
-      if (model) request.model = model;
-      const created = await api.createChatSession(request);
-      if (this._unloaded) return;
+      });
       this._loadSeq = (this._loadSeq || 0) + 1;
       this._pinnedToBottom = true;
       this.setData({
         sessionId: created.id,
         session: created,
-        model: getModelSettings(this._config, created.defaultModel || model).model,
         messages: [],
         inputText: '',
         canSend: false,
@@ -636,8 +594,6 @@ Page({
       });
     } catch (err) {
       console.error('创建新对话失败', err);
-    } finally {
-      if (!this._unloaded) this.setData({ creating: false });
     }
   },
 
